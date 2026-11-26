@@ -44,6 +44,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   const accessToken = getAccessToken();
 
+  const debug = process.env.NODE_ENV === 'development';
+  const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
+  if (debug) {
+    console.group(`🌐 API Request [${requestId}]`);
+    console.log(`${init?.method || 'GET'} ${API_BASE_URL}${path}`);
+    console.log('Headers:', {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken.slice(0, 20)}...` } : {}),
+      ...(init?.headers ?? {}),
+    });
+    if (init?.body) {
+      try {
+        console.log('Body:', JSON.parse(init.body as string));
+      } catch {
+        console.log('Body:', init.body);
+      }
+    }
+  }
+
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
@@ -54,7 +75,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         ...(init?.headers ?? {}),
       },
     });
-  } catch {
+  } catch (networkError) {
+    if (debug) {
+      console.error('Network error:', networkError);
+      console.groupEnd();
+    }
     throw new ApiError(
       "We couldn't reach the Lumina server. Check your connection and try again.",
       { status: 0, code: "NETWORK_ERROR" }
@@ -72,6 +97,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
 
+  if (debug) {
+    console.log('Response:', {
+      status: response.status,
+      statusText: response.statusText,
+      ok: response.ok,
+      payload,
+    });
+  }
+
   if (!response.ok) {
     const body = payload as ApiErrorResponse | undefined;
     const error = body?.error;
@@ -79,6 +113,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const message = Array.isArray(rawMessage)
       ? rawMessage.join(", ")
       : rawMessage;
+
+    if (debug) {
+      console.error('API Error:', {
+        status: response.status,
+        code: error?.code,
+        message: message || `Request failed with status ${response.status}.`,
+        details: error?.details ?? (Array.isArray(rawMessage) ? rawMessage : undefined),
+        rawPayload: body,
+      });
+      console.groupEnd();
+    }
 
     throw new ApiError(
       message || `Request failed with status ${response.status}.`,
@@ -92,7 +137,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   const success = payload as ApiSuccessResponse<T> | undefined;
 
+  if (debug) {
+    console.log('Success response:', success);
+    console.groupEnd();
+  }
+
   if (!success || typeof success !== "object" || !("data" in success)) {
+    if (debug) {
+      console.groupEnd();
+    }
     throw new ApiError("Unexpected response from the Lumina server.", {
       status: response.status,
       code: "INVALID_RESPONSE",
@@ -129,6 +182,8 @@ export type AuthUser = {
   id: string;
   email: string;
   role: UserRole;
+  name?: string | null;
+  avatarUrl?: string | null;
 };
 
 export type LoginInput = {
@@ -190,6 +245,84 @@ export type AdminDashboardMetrics = {
 
 export function getAdminDashboard() {
   return request<AdminDashboardMetrics>("/admin/dashboard");
+}
+
+export type AdminNotification = {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  data?: Record<string, unknown> | null;
+  channel: string;
+  status: string;
+  readAt?: string | null;
+  sentAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminUnreadNotifications = {
+  data: AdminNotification[];
+  meta: { unreadCount: number };
+};
+
+export type AdminNotificationMessage = {
+  message: string;
+  count?: number;
+};
+
+export function listAdminUnreadNotifications() {
+  return request<AdminUnreadNotifications>("/admin/notifications/unread");
+}
+
+export function markAdminNotificationRead(id: string) {
+  return request<AdminNotificationMessage>(
+    `/admin/notifications/${encodeURIComponent(id)}/read`,
+    { method: "PATCH" },
+  );
+}
+
+export function markAllAdminNotificationsRead() {
+  return request<AdminNotificationMessage>("/admin/notifications/read-all", {
+    method: "PATCH",
+  });
+}
+
+export type AdminActivityLog = {
+  id: string;
+  actorId: string;
+  title: string;
+  detail: string;
+  status: "success" | "failed";
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminActivityLogList = {
+  data: AdminActivityLog[];
+  meta: ApiListMeta;
+};
+
+export type AdminActivityLogInput = {
+  title: string;
+  detail: string;
+  status: "success" | "failed";
+  source?: string;
+};
+
+export type AdminActivityLogMessage = { message: string };
+
+export function listAdminActivityLogs(params: { page?: number; limit?: number } = {}) {
+  return request<AdminActivityLogList>(`/admin/activity${toQuery(params)}`);
+}
+
+export function createAdminActivityLog(input: AdminActivityLogInput) {
+  return request<AdminActivityLogMessage>("/admin/activity", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export type AdminServiceSummary = {
@@ -299,6 +432,30 @@ export function deactivateAdminUser(id: string, reason?: string) {
   return request<ApiItem<AdminUserStatusResult>>(`/admin/users/${id}/deactivate`, {
     method: "PUT",
     body: JSON.stringify({ reason }),
+  });
+}
+
+export function createAdminUser(data: {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  phone?: string;
+  role: UserRole;
+}) {
+  return request<ApiItem<AdminUserDetail>>(`/admin/users`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export function updateAdminUser(
+  id: string,
+  data: { firstName?: string; lastName?: string; phone?: string; role?: UserRole; isActive?: boolean }
+) {
+  return request<ApiItem<AdminUserDetail>>(`/admin/users/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
   });
 }
 
@@ -517,6 +674,7 @@ export type AdminReviewSummary = {
 export type AdminReviewListQuery = {
   isHidden?: boolean;
   businessId?: string;
+  q?: string;
   minRating?: number;
   maxRating?: number;
   page?: number;
@@ -561,6 +719,9 @@ export type AdminReportJob = {
   createdAt?: string;
   completedAt?: string | null;
   error?: string | null;
+  from?: string;
+  to?: string;
+  businessId?: string;
 };
 
 export type AdminReportQuery = {
@@ -594,10 +755,46 @@ export type AdminAuditQuery = {
   actorId?: string;
   from?: string;
   to?: string;
+  q?: string;
   page?: number;
   limit?: number;
 };
 
 export function listAdminAudit(query: AdminAuditQuery = {}) {
   return request<ApiList<AdminAuditEntry>>(`/admin/audit${toQuery(query)}`);
+}
+
+export type AdminProfile = {
+  id: string;
+  email: string;
+  name?: string | null;
+  avatarUrl?: string | null;
+};
+
+export type UpdateAdminProfileInput = {
+  name?: string;
+  currentPassword?: string;
+  newPassword?: string;
+};
+
+export function updateAdminProfile(input: UpdateAdminProfileInput) {
+  return request<ApiItem<AdminProfile>>("/admin/profile", {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function uploadAdminAvatar(file: File) {
+  const formData = new FormData();
+  formData.append("avatar", file);
+  return request<ApiItem<{ avatarUrl: string }>>("/admin/profile/avatar", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function deleteAdminAvatar() {
+  return request<ApiItem<{ avatarUrl: null }>>("/admin/profile/avatar", {
+    method: "DELETE",
+  });
 }

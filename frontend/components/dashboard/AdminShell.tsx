@@ -3,28 +3,23 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Loader2, LogOut, ShieldCheck } from "lucide-react";
+import { Bell, ChevronRight, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { adminNavSections } from "@/components/dashboard/admin-nav";
 import { LogoutConfirmDialog } from "@/components/dashboard/LogoutConfirmDialog";
-import { BrandMark } from "@/components/brand/BrandMark";
+import { NotificationsDialog } from "@/components/dashboard/NotificationsDialog";
+import { AdminAvatar } from "@/components/dashboard/AdminAvatar";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
-import { buttonClass } from "@/components/ui/button";
-import { glassCardClass } from "@/components/ui/glass-card";
 import { clearSession, getSession, type AuthSession } from "@/lib/auth";
+import {
+  ApiError,
+  listAdminUnreadNotifications,
+  markAdminNotificationRead,
+  markAllAdminNotificationsRead,
+  type AdminNotification,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-function initialsFrom(value: string): string {
-  const [local] = value.split("@");
-  const parts = local.split(/[._-]+/).filter(Boolean);
-
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-
-  return local.slice(0, 2).toUpperCase();
-}
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -32,6 +27,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [checking, setChecking] = useState(true);
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [notificationsBusy, setNotificationsBusy] = useState(false);
+  const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(30);
 
   useEffect(() => {
     const current = getSession();
@@ -62,8 +63,129 @@ export function AdminShell({ children }: { children: ReactNode }) {
     router.replace("/login");
   }, [router]);
 
+  useEffect(() => {
+    const loadSessionTimeout = () => {
+      try {
+        const stored = window.localStorage.getItem("lumina.admin.preferences");
+        const parsed = stored ? (JSON.parse(stored) as { sessionTimeout?: unknown }) : null;
+        const timeout = parsed?.sessionTimeout;
+
+        setSessionTimeoutMinutes(
+          timeout === 15 || timeout === 30 || timeout === 60 ? timeout : 30
+        );
+      } catch {
+        setSessionTimeoutMinutes(30);
+      }
+    };
+
+    loadSessionTimeout();
+    window.addEventListener("lumina:admin-preferences-updated", loadSessionTimeout);
+
+    return () => {
+      window.removeEventListener("lumina:admin-preferences-updated", loadSessionTimeout);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (checking || !session) return;
+
+    const activityEvents = ["pointerdown", "keydown", "scroll", "touchstart"] as const;
+    let timeoutId: number | undefined;
+
+    const resetTimer = () => {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+
+      timeoutId = window.setTimeout(() => {
+        clearSession();
+        setSession(null);
+        setConfirmingSignOut(false);
+        toast.info("Session timed out", {
+          description: `You were signed out after ${sessionTimeoutMinutes} minutes of inactivity.`,
+        });
+        router.replace("/login");
+      }, sessionTimeoutMinutes * 60 * 1000);
+    };
+
+    activityEvents.forEach((eventName) => {
+      window.addEventListener(eventName, resetTimer, { passive: true });
+    });
+    resetTimer();
+
+    return () => {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+      activityEvents.forEach((eventName) => {
+        window.removeEventListener(eventName, resetTimer);
+      });
+    };
+  }, [checking, session, sessionTimeoutMinutes, router]);
+
   const handleCancelSignOut = useCallback(() => {
     setConfirmingSignOut(false);
+  }, []);
+
+  const handleNotificationsClick = useCallback(async () => {
+    setNotificationsLoading(true);
+
+    try {
+      const result = await listAdminUnreadNotifications();
+
+      if (result.data.length === 0) {
+        toast.info("No unread notifications", {
+          description: "You’re all caught up.",
+        });
+        return;
+      }
+
+      setNotifications(result.data);
+      setNotificationsOpen(true);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearSession();
+        toast.error("Session expired", {
+          description: "Please sign in again to view notifications.",
+        });
+        router.replace("/login");
+        return;
+      }
+
+      toast.error("Unable to load notifications", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, [router]);
+
+  const handleMarkNotificationRead = useCallback(async (id: string) => {
+    setNotificationsBusy(true);
+
+    try {
+      await markAdminNotificationRead(id);
+      setNotifications((current) => current.filter((item) => item.id !== id));
+      toast.success("Notification marked as read");
+    } catch (error) {
+      toast.error("Unable to mark notification as read", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setNotificationsBusy(false);
+    }
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(async () => {
+    setNotificationsBusy(true);
+
+    try {
+      await markAllAdminNotificationsRead();
+      setNotifications([]);
+      toast.success("All notifications marked as read");
+    } catch (error) {
+      toast.error("Unable to mark all notifications as read", {
+        description: error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setNotificationsBusy(false);
+    }
   }, []);
 
   const isActive = (href: string) =>
@@ -71,14 +193,26 @@ export function AdminShell({ children }: { children: ReactNode }) {
       ? pathname === "/admin"
       : pathname === href || pathname.startsWith(`${href}/`);
 
+  const getInitials = (email: string) => {
+    const [local] = email.split("@");
+    const parts = local.split(/[._-]+/).filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    return local.slice(0, 2).toUpperCase();
+  };
+
   if (checking) {
     return (
-      <div className="grid min-h-dvh place-items-center bg-background px-4">
+      <div className="grid min-h-[100vh] place-items-center bg-paper px-4">
         <div className="flex flex-col items-center gap-3 text-center">
-          <span className="grid size-12 place-items-center rounded-2xl border border-border/60 bg-surface-raised/70 text-sea-600 shadow-[0_20px_50px_-32px_rgba(4,28,40,0.55)] dark:border-white/10 dark:bg-white/[0.05] dark:text-sea-300">
-            <Loader2 aria-hidden="true" className="size-5 animate-spin" />
-          </span>
-          <p className="font-mono text-label uppercase tracking-[0.18em] text-muted-foreground dark:text-sky-400/70">
+          <div className="grid size-12 place-items-center rounded-2xl border border-line/60 bg-white/70 text-sea-600 shadow-sm">
+            <svg className="size-5 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" strokeOpacity="0.25" />
+              <path d="M12 2a10 10 0 0 1 10 10" strokeLinecap="round">
+                <animateTransform attributeName="transform" type="rotate" dur="1s" from="0 12 12" to="360 12 12" repeatCount="indefinite" />
+              </path>
+            </svg>
+          </div>
+          <p className="font-mono text-label uppercase tracking-[0.18em] text-muted">
             Verifying admin session
           </p>
         </div>
@@ -87,127 +221,60 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   const email = session?.user.email ?? "administrator@lumina";
-  const navItems = adminNavSections.flatMap((section) => section.items);
+  const initials = getInitials(email);
+
+  const activeSection = adminNavSections.find((section) =>
+    section.items.some((item) => isActive(item.href))
+  );
+  const activeItem = activeSection?.items.find((item) => isActive(item.href));
+  const crumbLabel =
+    activeItem?.label ??
+    (pathname === "/admin"
+      ? "Dashboard"
+      : pathname.split("/").pop()?.replace(/-/g, " ") || "Dashboard");
 
   return (
-    <div className="relative min-h-dvh overflow-x-clip bg-background">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -left-40 top-10 size-[26rem] rounded-full bg-sea-300/30 blur-3xl dark:bg-sea-500/10"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-40 top-1/3 size-[24rem] rounded-full bg-sky-300/25 blur-3xl dark:bg-sky-400/10"
-      />
+    <div className="admin-shell relative min-h-[100vh] overflow-x-clip bg-paper">
+      {/* Mobile menu backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-      <div className="relative mx-auto flex min-h-dvh w-full max-w-[var(--container-page)] flex-col px-2 py-2 sm:px-3 sm:py-3 lg:px-4 lg:py-4">
-        <header className="sticky top-2 z-40 sm:top-3 lg:top-4">
-          <div className="header-gradient-ring relative flex items-center justify-between gap-3 overflow-hidden rounded-2xl bg-white/60 px-4 py-3 shadow-[0_24px_70px_-42px_rgba(4,28,40,0.55),inset_0_1px_0_rgba(255,255,255,0.7)] backdrop-blur-3xl backdrop-saturate-150 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-white/80 before:to-transparent dark:bg-sea-950/65 dark:shadow-[0_30px_80px_-48px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.1)] dark:before:via-white/20 sm:rounded-[1.25rem] sm:px-5 sm:py-3.5">
-            <div className="relative z-10 flex min-w-0 items-center gap-3">
-              <BrandMark />
-              <span className="hidden h-7 w-px bg-border/70 dark:bg-white/10 sm:block" />
-              <span className="hidden items-center gap-1.5 rounded-full border border-sea-500/25 bg-sea-500/10 px-2.5 py-1 font-mono text-[0.65rem] font-medium uppercase tracking-[0.16em] text-sea-700 dark:border-sea-300/25 dark:bg-sea-400/10 dark:text-sea-200 sm:inline-flex">
-                <ShieldCheck aria-hidden="true" className="size-3" />
-                Admin
-              </span>
-            </div>
+      {/* Sidebar */}
+      <aside
+        className={cn("admin-sidebar", mobileMenuOpen && "is-open")}
+        aria-label="Main navigation"
+      >
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="sidebar-close"
+          aria-label="Close menu"
+        >
+          <X aria-hidden="true" />
+        </button>
 
-            <div className="relative z-10 flex items-center gap-2">
-              <ThemeToggle />
-              <button
-                type="button"
-                onClick={() => setConfirmingSignOut(true)}
-                aria-label="Sign out of the admin console"
-                className={buttonClass({
-                  variant: "gradientOutline",
-                  size: "icon",
-                  className: "text-muted-foreground hover:text-foreground",
-                })}
-              >
-                <LogOut aria-hidden="true" className="size-4" />
-              </button>
-            </div>
-          </div>
-        </header>
+        {/* Brand */}
+        <div className="sidebar-brand">
+          <span className="brand-mark">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M12 3 14.2 9.8 21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3Z" />
+            </svg>
+          </span>
+          Lumina
+        </div>
 
-        <div className="mt-3 grid flex-1 gap-3 lg:grid-cols-[15rem_minmax(0,1fr)]">
-          <aside className="hidden lg:block">
-            <div className="sticky top-24 flex flex-col gap-3">
-              <nav aria-label="Admin sections" className={glassCardClass("p-2")}>
-                {adminNavSections.map((section) => (
-                  <div key={section.label} className="py-1">
-                    <p className="px-2.5 pb-1 pt-1.5 font-mono text-[0.62rem] font-medium uppercase tracking-[0.18em] text-muted-foreground/80 dark:text-sky-400/60">
-                      {section.label}
-                    </p>
-                    <div className="space-y-0.5">
-                      {section.items.map((item) => {
-                        const active = isActive(item.href);
-                        const Icon = item.icon;
-
-                        return (
-                          <Link
-                            key={item.href}
-                            href={item.href}
-                            aria-current={active ? "page" : undefined}
-                            className={cn(
-                              "group relative flex items-start gap-2.5 rounded-xl px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sea-500/60 dark:focus-visible:ring-sea-300/60",
-                              active
-                                ? "bg-sea-500/[0.12] text-foreground dark:bg-sea-400/10 dark:text-paper"
-                                : "text-muted-foreground hover:bg-surface-raised/70 hover:text-foreground dark:hover:bg-white/[0.05] dark:hover:text-paper"
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                "mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg border transition-colors",
-                                active
-                                  ? "border-sea-500/30 bg-sea-500/[0.15] text-sea-700 dark:border-sea-300/25 dark:bg-sea-400/10 dark:text-sea-200"
-                                  : "border-border/60 bg-surface-raised/60 text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]"
-                              )}
-                            >
-                              <Icon aria-hidden="true" className="size-4" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-body-sm font-medium">
-                                {item.label}
-                              </span>
-                              <span className="mt-0.5 block text-label leading-snug text-muted-foreground/80 dark:text-sky-400/60">
-                                {item.description}
-                              </span>
-                            </span>
-                            {active && (
-                              <span
-                                aria-hidden="true"
-                                className="mt-1.5 h-6 w-1 shrink-0 rounded-full bg-gradient-to-b from-sea-400 to-sky-400"
-                              />
-                            )}
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </nav>
-
-              <div className={glassCardClass("flex items-center gap-2.5 p-3")}>
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sea-400 via-sea-500 to-sky-500 text-[0.7rem] font-semibold text-white shadow-[0_0_22px_-8px_rgba(14,180,243,0.8)]">
-                  {initialsFrom(email)}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-caption font-medium text-foreground">
-                    {email}
-                  </span>
-                  <span className="block text-label text-muted-foreground dark:text-sky-400/70">
-                    Administrator
-                  </span>
-                </span>
-              </div>
-            </div>
-          </aside>
-
-          <div className="flex min-w-0 flex-col gap-3">
-            <nav aria-label="Admin sections" className="lg:hidden">
-              <div className="no-scrollbar flex gap-1.5 overflow-x-auto rounded-2xl border border-border/60 bg-surface-raised/70 p-1.5 shadow-[0_18px_48px_-38px_rgba(4,28,40,0.5)] backdrop-blur-xl dark:border-white/10 dark:bg-sea-950/60">
-                {navItems.map((item) => {
+        {/* Navigation */}
+        <nav>
+          {adminNavSections.map((section) => (
+            <div key={section.label}>
+              <p className="nav-label">{section.label}</p>
+              <div className="nav">
+                {section.items.map((item) => {
                   const active = isActive(item.href);
                   const Icon = item.icon;
 
@@ -215,33 +282,120 @@ export function AdminShell({ children }: { children: ReactNode }) {
                     <Link
                       key={item.href}
                       href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sea-500/60 dark:focus-visible:ring-sea-300/60",
-                        active
-                          ? "bg-sea-500/[0.15] text-sea-800 dark:bg-sea-400/[0.15] dark:text-sea-100"
-                          : "text-muted-foreground hover:bg-surface-raised hover:text-foreground dark:hover:bg-white/[0.06] dark:hover:text-paper"
+                        "nav-item",
+                        active && "active"
                       )}
                     >
-                      <Icon aria-hidden="true" className="size-4" />
-                      {item.label}
+                      <Icon aria-hidden="true" />
+                      <span className="min-w-0 truncate">{item.label}</span>
                     </Link>
                   );
                 })}
               </div>
-            </nav>
+            </div>
+          ))}
+        </nav>
 
-            <main className="min-w-0 flex-1">{children}</main>
-
-            <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pb-1 text-label text-muted-foreground dark:text-sky-400/60">
-              <span>Lumina admin console · v1.0.0</span>
-              <span className="font-mono uppercase tracking-[0.14em]">
-                Secure session · {email}
-              </span>
-            </footer>
+        {/* Bottom user */}
+        <div className="sidebar-bottom">
+          <div className="avatar-mini">{initials}</div>
+          <div className="min-w-0">
+            <div className="bottom-name truncate">{session?.user.name || "Administrator"}</div>
+            <div className="bottom-role">Platform admin</div>
           </div>
+          <span className="more ml-auto">•••</span>
         </div>
-      </div>
+      </aside>
+
+      {/* Main content */}
+      <main className="admin-main">
+        {/* Mobile topbar with menu button */}
+        <header className="admin-topbar flex items-center justify-between lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open menu"
+            className="icon-btn"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M3 12h18M3 6h18M3 18h18" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          <div className="topbar-crumb">
+            <span>{activeSection?.label ?? "Admin"}</span>
+            <ChevronRight className="size-13" aria-hidden="true" />
+            <strong>{crumbLabel}</strong>
+          </div>
+          <div className="topbar-actions">
+            <ThemeToggle className="size-9" />
+            <button
+              type="button"
+              aria-label="Notifications"
+              aria-haspopup="dialog"
+              onClick={() => {
+                void handleNotificationsClick();
+              }}
+              disabled={notificationsLoading}
+              className="icon-btn"
+            >
+              <Bell className="size-15" aria-hidden="true" />
+            </button>
+            <Link href="/admin/settings" aria-label="Account settings">
+              <AdminAvatar email={email} size="sm" className="h-8 w-8" />
+            </Link>
+          </div>
+        </header>
+
+        {/* Desktop topbar */}
+        <header className="admin-topbar hidden items-center justify-between lg:flex">
+          <div className="topbar-crumb">
+            <span>{activeSection?.label ?? "Admin"}</span>
+            <ChevronRight className="size-13" aria-hidden="true" />
+            <strong>{crumbLabel}</strong>
+          </div>
+          <div className="topbar-actions">
+            <ThemeToggle className="size-9" />
+            <button
+              type="button"
+              aria-label="Notifications"
+              aria-haspopup="dialog"
+              onClick={() => {
+                void handleNotificationsClick();
+              }}
+              disabled={notificationsLoading}
+              className="icon-btn"
+            >
+              <Bell className="size-15" aria-hidden="true" />
+            </button>
+            <span className="topbar-divider" aria-hidden="true" />
+            <Link href="/admin/settings" aria-label="Account settings">
+              <AdminAvatar email={email} size="sm" className="h-8 w-8" />
+            </Link>
+          </div>
+        </header>
+
+        {/* Content */}
+        <div className="admin-content">
+          <div className="min-w-0">{children}</div>
+        </div>
+      </main>
+
+      <NotificationsDialog
+        open={notificationsOpen}
+        notifications={notifications}
+        loading={notificationsLoading}
+        busy={notificationsBusy}
+        onClose={() => setNotificationsOpen(false)}
+        onMarkRead={(id) => {
+          void handleMarkNotificationRead(id);
+        }}
+        onMarkAllRead={() => {
+          void handleMarkAllNotificationsRead();
+        }}
+      />
 
       <LogoutConfirmDialog
         open={confirmingSignOut}

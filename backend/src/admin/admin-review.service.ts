@@ -11,11 +11,21 @@ export class AdminReviewService {
   ) {}
 
   async listReviews(dto: ListReviewsDto) {
-    const { isHidden, businessId, minRating, maxRating, page = 1, limit = 20 } = dto;
+    const { isHidden, businessId, q, minRating, maxRating, page = 1, limit = 20 } = dto;
 
     const where: any = {};
     if (isHidden !== undefined) where.isHidden = isHidden === 'true';
     if (businessId) where.businessId = businessId;
+    if (q) {
+      const term = q.trim();
+      where.OR = [
+        { comment: { contains: term, mode: 'insensitive' } },
+        { customer: { user: { email: { contains: term, mode: 'insensitive' } } } },
+        { customer: { firstName: { contains: term, mode: 'insensitive' } } },
+        { customer: { lastName: { contains: term, mode: 'insensitive' } } },
+        { business: { name: { contains: term, mode: 'insensitive' } } },
+      ];
+    }
     if (minRating || maxRating) {
       where.rating = {};
       if (minRating) where.rating.gte = minRating;

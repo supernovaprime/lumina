@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Put, Delete, Patch, Param, Query, Body, UseGuards, ParseUUIDPipe,
+  Controller, Get, Post, Put, Delete, Patch, Param, Query, Body, UseGuards, ParseUUIDPipe,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../libs/common/guards/jwt-auth.guard';
 import { RolesGuard } from '../libs/common/guards/roles.guard';
@@ -11,6 +11,9 @@ import { AdminReviewService } from './admin-review.service';
 import { AdminReportService } from './admin-report.service';
 import { ListUsersDto } from './dto/list-users.dto';
 import { DeactivateUserDto } from './dto/deactivate-user.dto';
+import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { ListBusinessesDto } from './dto/list-businesses.dto';
 import { VerifyBusinessDto } from './dto/verify-business.dto';
 import { DeactivateBusinessDto } from './dto/deactivate-business.dto';
@@ -20,6 +23,7 @@ import { ListReviewsDto } from './dto/list-reviews.dto';
 import { HideReviewDto } from './dto/hide-review.dto';
 import { GenerateReportDto } from './dto/generate-report.dto';
 import { AuditLogDto } from './dto/audit-log.dto';
+import { CreateActivityLogDto } from './dto/create-activity-log.dto';
 
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -37,6 +41,50 @@ export class AdminController {
   @Get('dashboard')
   async getDashboard() {
     return this.adminService.getDashboardMetrics();
+  }
+
+  // ─── Notifications ──────────────────────────────────────────
+
+  @Get('notifications/unread')
+  async listUnreadNotifications(@CurrentUser('id') adminId: string) {
+    return this.adminService.listUnreadNotifications(adminId);
+  }
+
+  @Patch('notifications/read-all')
+  async markAllNotificationsRead(@CurrentUser('id') adminId: string) {
+    return this.adminService.markAllNotificationsRead(adminId);
+  }
+
+  @Patch('notifications/:id/read')
+  async markNotificationRead(
+    @CurrentUser('id') adminId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.adminService.markNotificationRead(adminId, id);
+  }
+
+  // ─── Activity ledger ────────────────────────────────────────
+
+  @Get('activity')
+  async listActivity(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = Number(page);
+    const parsedLimit = Number(limit);
+
+    return this.adminService.listActivityLogs(
+      Number.isFinite(parsedPage) ? parsedPage : 1,
+      Number.isFinite(parsedLimit) ? parsedLimit : 25,
+    );
+  }
+
+  @Post('activity')
+  async createActivity(
+    @CurrentUser('id') adminId: string,
+    @Body() body: CreateActivityLogDto,
+  ) {
+    return this.adminService.createActivityLog(adminId, body);
   }
 
   // ─── User Management ────────────────────────────────────────
@@ -62,6 +110,51 @@ export class AdminController {
     @Body() body: DeactivateUserDto,
   ) {
     return this.adminService.deactivateUser(id, body.reason);
+  }
+
+  @Post('users')
+  async createUser(
+    @Body() body: CreateUserDto,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.adminService.createUser(body, adminId);
+  }
+
+  @Patch('users/:id')
+  async updateUser(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateUserDto,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.adminService.updateUser(id, body, adminId);
+  }
+
+  // ─── Admin Profile ────────────────────────────────────────────
+
+  @Get('profile')
+  async getProfile(@CurrentUser('id') adminId: string) {
+    return this.adminService.getAdminProfile(adminId);
+  }
+
+  @Patch('profile')
+  async updateProfile(
+    @Body() body: UpdateAdminProfileDto,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.adminService.updateAdminProfile(adminId, body);
+  }
+
+  @Post('profile/avatar')
+  async uploadAvatar(
+    @Body() body: any,
+    @CurrentUser('id') adminId: string,
+  ) {
+    return this.adminService.uploadAdminAvatar(adminId, body);
+  }
+
+  @Delete('profile/avatar')
+  async deleteAvatar(@CurrentUser('id') adminId: string) {
+    return this.adminService.deleteAdminAvatar(adminId);
   }
 
   // ─── Business Management ────────────────────────────────────

@@ -4,10 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
-  ArrowUpRight,
   CalendarDays,
   CheckCircle2,
+  ChevronRight,
   Clock3,
   Loader2,
   RefreshCw,
@@ -18,6 +17,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { AdminPageHeading } from "@/components/dashboard/AdminPageHeading";
+import { AdminStatCard } from "@/components/dashboard/AdminStatCard";
 import { AdminPagination } from "@/components/dashboard/AdminPagination";
 import {
   BookingStatusBadge,
@@ -37,10 +38,8 @@ import {
   formatUserCount,
   formatUserCurrency,
   formatUserDate,
-  formatUserRelativeTime,
 } from "@/components/dashboard/user-utils";
 import { buttonClass } from "@/components/ui/button";
-import { glassCardClass } from "@/components/ui/glass-card";
 import {
   ApiError,
   cancelAdminBooking,
@@ -219,6 +218,11 @@ export function BookingsManager() {
       ).length,
     [bookings]
   );
+  const completedOnPage = useMemo(
+    () =>
+      bookings.filter((booking) => booking.status === "COMPLETED").length,
+    [bookings]
+  );
 
   const hasFilters = Boolean(
     date || status || from || to || businessId || customerId
@@ -294,114 +298,126 @@ export function BookingsManager() {
 
   return (
     <div className="space-y-3">
-      <section className={glassCardClass("relative overflow-hidden p-6 sm:p-8")}>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full bg-sea-400/20 blur-3xl dark:bg-sea-500/10"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-28 left-1/3 size-56 rounded-full bg-sky-300/20 blur-3xl dark:bg-sky-400/10"
-        />
+      <AdminPageHeading
+        eyebrow="Booking operations"
+        title="Booking oversight"
+        description="Trace every wash from request to payment, inspect the full lifecycle, and step in with an audited cancellation when a booking cannot proceed."
+        actions={
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            disabled={state === "loading"}
+            className="btn"
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={cn("size-4", state === "loading" && "animate-spin")}
+            />
+            Refresh ledger
+          </button>
+        }
+      />
 
-        <div className="relative grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="font-mono text-label font-medium uppercase tracking-[0.18em] text-sea-700 dark:text-sea-300">
-                Platform · Booking operations
-              </p>
-              <span className="rounded-full border border-border/60 bg-surface-raised/70 px-2 py-0.5 font-mono text-[0.62rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04] dark:text-sky-300/75">
-                Live ledger
-              </span>
+      <section className="profile-card" aria-labelledby="bookings-heading">
+        <div className="hero-top" aria-hidden="true"></div>
+        <div className="hero-content">
+          <div className="portrait" aria-label="Bookings">
+            <CalendarDays className="size-23" aria-hidden="true" />
+          </div>
+          <div className="identity">
+            <div className="identity-kicker">
+              <span className="role-pill">Platform</span>
+              <span className="status-pill">Booking operations</span>
             </div>
-
-            <h1 className="mt-2 text-balance bg-gradient-to-r from-sea-800 via-sea-600 to-sea-400 bg-clip-text font-display text-h2 font-semibold text-transparent dark:from-sea-300 dark:via-sky-200 dark:to-white">
-              Booking oversight
-            </h1>
-            <p className="mt-3 max-w-2xl text-pretty text-body-sm text-muted-foreground dark:text-sky-300/75">
-              Trace every wash from request to payment, inspect the full
-              lifecycle, and step in with an audited cancellation when a
-              booking cannot proceed.
+            <h2 id="bookings-heading" className="identity-name">Booking oversight</h2>
+            <p className="contact" style={{ marginTop: "8px", fontSize: "12px", color: "var(--muted-foreground)" }}>
+              Trace every wash from request to payment, inspect the full lifecycle, and step in with an audited cancellation when a booking cannot proceed.
             </p>
-
-            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-label text-muted-foreground dark:text-sky-400/70">
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays
-                  aria-hidden="true"
-                  className="size-3.5 text-sea-600 dark:text-sea-300"
-                />
-                Server-backed ledger
-              </span>
-              <span className="hidden h-3 w-px bg-border/70 dark:bg-white/10 sm:block" />
-              <button
-                type="button"
-                onClick={() => void load(true)}
-                disabled={state === "loading"}
-                className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 transition-colors hover:bg-surface hover:text-foreground disabled:opacity-60 dark:hover:bg-white/[0.06]"
-              >
-                <RefreshCw
-                  aria-hidden="true"
-                  className={cn(
-                    "size-3.5",
-                    state === "loading" && "animate-spin"
-                  )}
-                />
-                Refresh ledger
-              </button>
-              {updatedAt && (
-                <span>
-                  Updated{" "}
-                  {updatedAt.toLocaleTimeString("en-GB", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-              )}
-            </div>
           </div>
-
-          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border/55 bg-surface-raised/50 p-3 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.035] sm:min-w-[18rem]">
-            <div>
-              <p className="font-mono text-[0.58rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:text-sky-400/60">
-                Matching
-              </p>
-              <p className="mt-1 font-display text-xl font-semibold tabular-nums text-foreground">
-                {state === "error" && bookings.length === 0
-                  ? "—"
-                  : formatUserCount(meta.total)}
-              </p>
-            </div>
-            <div>
-              <p className="font-mono text-[0.58rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:text-sky-400/60">
-                Unsettled
-              </p>
-              <p className="mt-1 font-display text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-200">
-                {showSkeleton ? "—" : formatUserCount(pendingPaymentsOnPage)}
-              </p>
-            </div>
-            <div>
-              <p className="font-mono text-[0.58rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:text-sky-400/60">
-                Cancelled
-              </p>
-              <p className="mt-1 font-display text-xl font-semibold tabular-nums text-red-700 dark:text-red-200">
-                {showSkeleton ? "—" : formatUserCount(cancelledOnPage)}
-              </p>
-            </div>
-          </div>
+                   
         </div>
+        <dl className="meta-row">
+          <div className="meta">
+            <dt className="meta-label">Matching</dt>
+            <dd className="meta-value">
+              <CalendarDays className="size-13" aria-hidden="true" />
+              {state === "error" && bookings.length === 0 ? "—" : formatUserCount(meta.total)}
+            </dd>
+          </div>
+          <div className="meta">
+            <dt className="meta-label">Unsettled</dt>
+            <dd className="meta-value">
+              <Clock3 className="size-13" aria-hidden="true" style={{ color: "var(--color-amber-600)" }} />
+              {showSkeleton ? "—" : formatUserCount(pendingPaymentsOnPage)}
+            </dd>
+          </div>
+          <div className="meta">
+            <dt className="meta-label">Cancelled</dt>
+            <dd className="meta-value">
+              <XCircle className="size-13" aria-hidden="true" style={{ color: "var(--destructive)" }} />
+              {showSkeleton ? "—" : formatUserCount(cancelledOnPage)}
+            </dd>
+          </div>
+          <div className="meta">
+            <dt className="meta-label">Updated</dt>
+            <dd className="meta-value">
+              <CalendarDays className="size-13" aria-hidden="true" />
+              {updatedAt?.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) || "—"}
+            </dd>
+          </div>
+        </dl>
       </section>
 
-      <section
-        aria-label="Booking filters"
-        className={glassCardClass("p-3 sm:p-4")}
-      >
-        <div className="flex flex-col gap-3">
+      <div className="section-title">
+        <div>
+          <h3>Ledger snapshot</h3>
+          <p>Booking and payment status across the current page</p>
+        </div>
+        <span className="range">
+          Page {meta.page} of {Math.max(meta.totalPages, 1)}
+        </span>
+      </div>
+      <section className="stats" aria-label="Booking statistics">
+        <AdminStatCard
+          icon={CalendarDays}
+          label="Matching"
+          value={state === "error" && bookings.length === 0 ? "—" : formatUserCount(meta.total)}
+          foot="Bookings matching the filters"
+        />
+        <AdminStatCard
+          icon={Clock3}
+          label="Unsettled"
+          value={showSkeleton ? "—" : formatUserCount(pendingPaymentsOnPage)}
+          foot="Pending or processing payments"
+          tone="amber"
+        />
+        <AdminStatCard
+          icon={CheckCircle2}
+          label="Completed"
+          value={showSkeleton ? "—" : formatUserCount(completedOnPage)}
+          foot="Fulfilled on this page"
+          tone="sky"
+        />
+        <AdminStatCard
+          icon={XCircle}
+          label="Cancelled"
+          value={showSkeleton ? "—" : formatUserCount(cancelledOnPage)}
+          foot="Cancelled or refunded here"
+          tone="red"
+        />
+      </section>
+
+      {/* Filters */}
+      <section className="panel" aria-label="Booking filters">
+        <div className="panel-head">
+          <div>
+            <h3>Filters</h3>
+            <p>Status, date range, partner, and customer filters</p>
+          </div>
+        </div>
+        <div className="p-4 space-y-4" style={{ background: "var(--surface-raised)" }}>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              role="group"
-              aria-label="Filter bookings by status"
-              className="flex flex-wrap items-center gap-1.5"
-            >
+            <div role="group" aria-label="Filter bookings by status" className="flex flex-wrap items-center gap-1.5">
               {statusFilters.map((filter) => {
                 const Icon = filter.icon;
                 const active = status === filter.value;
@@ -416,10 +432,10 @@ export function BookingsManager() {
                     }}
                     aria-pressed={active}
                     className={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sea-500/60 dark:focus-visible:ring-sea-300/60",
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:focus-visible:ring-sea-300/60",
                       active
-                        ? "border-sea-500/40 bg-sea-500/15 text-sea-800 dark:border-sea-300/30 dark:bg-sea-400/15 dark:text-sea-100"
-                        : "border-border/60 bg-surface-raised/40 text-muted-foreground hover:border-sea-500/30 hover:text-foreground dark:border-white/10 dark:bg-white/[0.03] dark:text-sky-300/70 dark:hover:border-sea-300/25 dark:hover:text-paper"
+                        ? "border-primary/40 bg-primary/15 text-primary dark:border-sea-300/30 dark:bg-sea-400/15 dark:text-sea-100"
+                        : "border-border/60 bg-surface-raised/40 text-muted-foreground hover:border-primary/30 hover:text-foreground dark:border-white/10 dark:bg-white/[0.03] dark:text-sky-300/70 dark:hover:border-sea-300/25 dark:hover:text-paper"
                     )}
                   >
                     <Icon aria-hidden="true" className="size-3.5" />
@@ -433,7 +449,7 @@ export function BookingsManager() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-border/60 bg-surface-raised/40 px-2.5 text-caption font-medium text-muted-foreground transition-colors hover:border-sea-500/30 hover:text-foreground dark:border-white/10 dark:bg-white/[0.03] dark:text-sky-300/70 dark:hover:border-sea-300/25 dark:hover:text-paper"
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-border/60 bg-surface-raised/40 px-2.5 text-caption font-medium text-muted-foreground transition-colors hover:border-primary/30 hover:text-foreground dark:border-white/10 dark:bg-white/[0.03] dark:text-sky-300/70 dark:hover:border-sea-300/25 dark:hover:text-paper"
               >
                 <X aria-hidden="true" className="size-3.5" />
                 Clear filters
@@ -457,7 +473,7 @@ export function BookingsManager() {
                   setDate(event.target.value);
                   setPage(1);
                 }}
-                className="h-9 w-full rounded-xl border border-border/70 bg-surface-raised/60 px-3 text-caption font-medium text-foreground outline-none transition-[border-color,box-shadow] focus:border-sea-500/60 focus:ring-2 focus:ring-sea-500/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
+                className="h-9 w-full rounded-2xl border border-border/70 bg-surface-raised/60 px-3 text-caption font-medium text-foreground outline-none transition-[border-color,box-shadow] focus:border-primary/60 focus:ring-2 focus:ring-primary/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
               />
             </div>
 
@@ -478,7 +494,7 @@ export function BookingsManager() {
                     setFrom(event.target.value);
                     setPage(1);
                   }}
-                  className="h-9 w-full rounded-xl border border-border/70 bg-surface-raised/60 px-3 text-caption font-medium text-foreground outline-none transition-[border-color,box-shadow] focus:border-sea-500/60 focus:ring-2 focus:ring-sea-500/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
+                  className="h-9 w-full rounded-2xl border border-border/70 bg-surface-raised/60 px-3 text-caption font-medium text-foreground outline-none transition-[border-color,box-shadow] focus:border-primary/60 focus:ring-2 focus:ring-primary/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
                 />
               </div>
               <div>
@@ -497,7 +513,7 @@ export function BookingsManager() {
                     setTo(event.target.value);
                     setPage(1);
                   }}
-                  className="h-9 w-full rounded-xl border border-border/70 bg-surface-raised/60 px-3 text-caption font-medium text-foreground outline-none transition-[border-color,box-shadow] focus:border-sea-500/60 focus:ring-2 focus:ring-sea-500/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
+                  className="h-9 w-full rounded-2xl border border-border/70 bg-surface-raised/60 px-3 text-caption font-medium text-foreground outline-none transition-[border-color,box-shadow] focus:border-primary/60 focus:ring-2 focus:ring-primary/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
                 />
               </div>
             </div>
@@ -509,10 +525,10 @@ export function BookingsManager() {
                 aria-expanded={showIds}
                 aria-controls="booking-id-filters"
                 className={cn(
-                  "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-caption font-medium transition-colors",
+                  "inline-flex h-9 items-center gap-1.5 rounded-2xl border px-3 text-caption font-medium transition-colors",
                   showIds || businessId || customerId
-                    ? "border-sea-500/35 bg-sea-500/10 text-sea-800 dark:border-sea-300/30 dark:bg-sea-400/10 dark:text-sea-100"
-                    : "border-border/70 bg-surface-raised/60 text-muted-foreground hover:border-sea-500/30 hover:text-foreground dark:border-white/10 dark:bg-white/[0.04] dark:text-sky-300/70 dark:hover:border-sea-300/25 dark:hover:text-paper"
+                    ? "border-primary/35 bg-primary/10 text-primary dark:border-sea-300/30 dark:bg-sea-400/10 dark:text-sea-100"
+                    : "border-border/70 bg-surface-raised/60 text-muted-foreground hover:border-primary/30 hover:text-foreground dark:border-white/10 dark:bg-white/[0.04] dark:text-sky-300/70 dark:hover:border-sea-300/25 dark:hover:text-paper"
                 )}
               >
                 <SlidersHorizontal aria-hidden="true" className="size-3.5" />
@@ -531,7 +547,7 @@ export function BookingsManager() {
           {showIds && (
             <div
               id="booking-id-filters"
-              className="grid gap-2 rounded-xl border border-border/50 bg-surface-raised/35 p-3 dark:border-white/10 dark:bg-white/[0.025] sm:grid-cols-2"
+              className="grid gap-2 rounded-2xl border border-border/50 bg-surface-raised/35 p-3 dark:border-white/10 dark:bg-white/[0.025] sm:grid-cols-2"
             >
               <div>
                 <label
@@ -548,7 +564,7 @@ export function BookingsManager() {
                     setPage(1);
                   }}
                   placeholder="Paste a business UUID"
-                  className="h-9 w-full rounded-xl border border-border/70 bg-surface-raised/60 px-3 font-mono text-[0.7rem] text-foreground outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-caption placeholder:text-muted-foreground/65 focus:border-sea-500/60 focus:ring-2 focus:ring-sea-500/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:placeholder:text-sky-400/40 dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
+                  className="h-9 w-full rounded-2xl border border-border/70 bg-surface-raised/60 px-3 font-mono text-[0.7rem] text-foreground outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-caption placeholder:text-muted-foreground/65 focus:border-primary/60 focus:ring-2 focus:ring-primary/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:placeholder:text-sky-400/40 dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
                 />
               </div>
               <div>
@@ -566,7 +582,7 @@ export function BookingsManager() {
                     setPage(1);
                   }}
                   placeholder="Paste a customer UUID"
-                  className="h-9 w-full rounded-xl border border-border/70 bg-surface-raised/60 px-3 font-mono text-[0.7rem] text-foreground outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-caption placeholder:text-muted-foreground/65 focus:border-sea-500/60 focus:ring-2 focus:ring-sea-500/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:placeholder:text-sky-400/40 dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
+                  className="h-9 w-full rounded-2xl border border-border/70 bg-surface-raised/60 px-3 font-mono text-[0.7rem] text-foreground outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-caption placeholder:text-muted-foreground/65 focus:border-primary/60 focus:ring-2 focus:ring-primary/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-paper dark:placeholder:text-sky-400/40 dark:focus:border-sea-300/45 dark:focus:ring-sea-300/15"
                 />
               </div>
             </div>
@@ -574,97 +590,68 @@ export function BookingsManager() {
         </div>
       </section>
 
+      {/* Error Banner */}
       {state === "error" && bookings.length > 0 && (
-        <div
-          className={glassCardClass(
-            "flex flex-col gap-3 border-amber-500/30 p-4 dark:border-amber-300/25 sm:flex-row sm:items-center sm:justify-between"
-          )}
-        >
-          <div className="flex items-start gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-300">
-              <AlertTriangle aria-hidden="true" className="size-4" />
+        <section className="panel" style={{ borderColor: "var(--color-amber-300)", background: "var(--color-amber-50)" }}>
+          <div className="p-4 flex items-start gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700 dark:text-amber-300">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <path d="M12 9v4M12 17h.01" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </span>
             <div>
-              <p className="text-body-sm font-medium text-foreground">
-                Booking ledger unavailable
-              </p>
-              <p className="mt-0.5 text-caption text-muted-foreground dark:text-sky-300/70">
-                {error}
-              </p>
+              <p className="font-medium text-foreground">Booking ledger unavailable</p>
+              <p className="text-caption text-muted-foreground mt-1">{error}</p>
             </div>
+            <button
+              type="button"
+              onClick={() => void load(true)}
+              className="btn ml-auto"
+              style={{ padding: "8px 12px" }}
+            >
+              <RefreshCw aria-hidden="true" className="size-4" />
+              Try again
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void load(true)}
-            className={buttonClass({ variant: "outline", size: "sm" })}
-          >
-            <RefreshCw aria-hidden="true" className="size-4" />
-            Try again
-          </button>
-        </div>
+        </section>
       )}
 
-      <section
-        aria-label="Bookings"
-        aria-busy={state === "loading"}
-        className={glassCardClass("min-h-[22rem] p-0")}
-      >
-        <div className="flex flex-col gap-2 border-b border-border/55 px-4 py-3 dark:border-white/10 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      {/* Bookings Table */}
+      <section aria-label="Bookings" aria-busy={state === "loading"} className="panel">
+        <div className="panel-head">
           <div className="flex items-center gap-2">
-            <h2 className="font-display text-title font-semibold text-foreground">
-              Bookings
-            </h2>
+            <h3>Bookings</h3>
             {isUpdating && (
-              <Loader2
-                aria-hidden="true"
-                className="size-3.5 animate-spin text-sea-600 dark:text-sea-300"
-              />
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-primary dark:text-sea-300" />
             )}
           </div>
-          <p
-            className="text-caption text-muted-foreground dark:text-sky-300/70"
-            aria-live="polite"
-          >
+          <p className="text-caption text-muted-foreground dark:text-sky-300/70" aria-live="polite">
             {showSkeleton
               ? "Loading bookings…"
               : state === "error" && bookings.length === 0
-                ? "Ledger unavailable"
-                : meta.total === 0
-                  ? "No bookings found"
-                  : `Showing ${start}–${end} of ${formatUserCount(meta.total)}`}
+              ? "Ledger unavailable"
+              : meta.total === 0
+              ? "No bookings found"
+              : `Showing ${start}–${end} of ${formatUserCount(meta.total)}`}
           </p>
         </div>
 
         {showSkeleton ? (
-          <div className="space-y-2 p-4 sm:p-5">
+          <div className="p-4 space-y-2">
             {Array.from({ length: 6 }).map((_, index) => (
-              <div
-                key={index}
-                className="h-[5rem] animate-pulse rounded-xl bg-muted/55 dark:bg-white/[0.055]"
-              />
+              <div key={index} className="h-24 animate-pulse rounded-xl border border-border bg-muted/50 dark:bg-white/[0.055]" />
             ))}
           </div>
         ) : state === "error" && bookings.length === 0 ? (
           <div className="grid min-h-[18rem] place-items-center px-6 py-12 text-center">
             <div className="max-w-sm">
-              <span className="mx-auto grid size-12 place-items-center rounded-2xl border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:border-amber-300/25 dark:bg-amber-300/10 dark:text-amber-200">
-                <AlertTriangle aria-hidden="true" className="size-5" />
+              <span className="mx-auto grid size-12 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
+                <CalendarDays aria-hidden="true" className="size-5" />
               </span>
-              <h3 className="mt-4 font-display text-title font-semibold text-foreground">
-                Booking ledger unavailable
-              </h3>
-              <p className="mt-1.5 text-body-sm text-muted-foreground dark:text-sky-300/70">
-                {error}
-              </p>
-              <button
-                type="button"
-                onClick={() => void load(true)}
-                className={buttonClass({
-                  variant: "outline",
-                  size: "sm",
-                  className: "mt-4",
-                })}
-              >
+              <h3 className="mt-4 font-display text-title font-semibold text-foreground">Booking ledger unavailable</h3>
+              <p className="mt-1.5 text-body-sm text-muted-foreground dark:text-sky-300/70">{error}</p>
+              <button type="button" onClick={() => void load(true)} className="btn mt-4" style={{ padding: "8px 12px" }}>
                 <RefreshCw aria-hidden="true" className="size-4" />
                 Try again
               </button>
@@ -673,7 +660,7 @@ export function BookingsManager() {
         ) : bookings.length === 0 ? (
           <div className="grid min-h-[18rem] place-items-center px-6 py-12 text-center">
             <div className="max-w-sm">
-              <span className="mx-auto grid size-12 place-items-center rounded-2xl border border-sea-500/20 bg-sea-500/10 text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
+              <span className="mx-auto grid size-12 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
                 <CalendarDays aria-hidden="true" className="size-5" />
               </span>
               <h3 className="mt-4 font-display text-title font-semibold text-foreground">
@@ -685,15 +672,7 @@ export function BookingsManager() {
                   : "Bookings will appear here as soon as a customer reserves a wash."}
               </p>
               {hasFilters && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  className={buttonClass({
-                    variant: "outline",
-                    size: "sm",
-                    className: "mt-4",
-                  })}
-                >
+                <button type="button" onClick={clearFilters} className="btn mt-4" style={{ padding: "8px 12px" }}>
                   Clear filters
                 </button>
               )}
@@ -701,287 +680,103 @@ export function BookingsManager() {
           </div>
         ) : (
           <div className={cn(isUpdating && "opacity-65")}>
-            <div className="hidden overflow-x-auto lg:block">
-              <table className="w-full min-w-[78rem] text-left">
-                <caption className="sr-only">
-                  Lumina bookings, including customer, partner, schedule,
-                  vehicle, payment, status, and management controls
-                </caption>
+            <div className="table-wrap">
+              <table className="table">
                 <thead>
-                  <tr className="border-b border-border/55 bg-surface-raised/35 text-[0.62rem] uppercase tracking-[0.14em] text-muted-foreground dark:border-white/10 dark:bg-white/[0.025] dark:text-sky-400/60">
-                    <th scope="col" className="px-5 py-2.5 font-medium">
-                      Booking
-                    </th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">
-                      Customer
-                    </th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">
-                      Partner & service
-                    </th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">
-                      Schedule
-                    </th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">
-                      Vehicle
-                    </th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">
-                      Payment
-                    </th>
-                    <th scope="col" className="px-3 py-2.5 font-medium">
-                      Status
-                    </th>
-                    <th scope="col" className="px-5 py-2.5 text-right font-medium">
-                      Manage
-                    </th>
+                  <tr>
+                    <th>Booking</th>
+                    <th>Status</th>
+                    <th>Date & Time</th>
+                    <th>Service</th>
+                    <th>Vehicle</th>
+                    <th>Total</th>
+                    <th>Payment</th>
+                    <th>Created</th>
+                    <th style={{ width: "160px" }}>Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/45 dark:divide-white/[0.07]">
-                  {bookings.map((booking) => (
-                    <tr
-                      key={booking.id}
-                      className="group transition-colors hover:bg-surface-raised/40 dark:hover:bg-white/[0.025]"
-                    >
-                      <td className="px-5 py-3.5">
-                        <p className="font-mono text-caption font-medium text-foreground">
-                          #{getBookingShortId(booking.id)}
-                        </p>
-                        <p
-                          className="mt-0.5 text-label text-muted-foreground dark:text-sky-300/65"
-                          title={formatUserRelativeTime(booking.createdAt)}
-                        >
-                          {formatUserDate(booking.createdAt)}
-                        </p>
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="grid size-8 shrink-0 place-items-center rounded-full border border-sea-500/20 bg-sea-500/10 font-mono text-[0.6rem] font-semibold text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-100">
-                            {getCustomerInitials(booking.customer)}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate text-body-sm font-medium text-foreground">
-                              {getCustomerName(booking.customer)}
-                            </p>
-                            <p className="mt-0.5 truncate text-caption text-muted-foreground dark:text-sky-300/70">
-                              {booking.customer.phone ?? "No phone"}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="max-w-[14rem] px-3 py-3.5">
-                        <p className="truncate text-caption font-medium text-foreground/90 dark:text-paper/90">
-                          {booking.business.name}
-                        </p>
-                        <p className="mt-0.5 truncate text-caption text-muted-foreground dark:text-sky-300/70">
-                          {booking.service.name} · {booking.business.city}
-                        </p>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3.5">
-                        <p className="text-caption font-medium text-foreground/90 dark:text-paper/90">
-                          {formatUserDate(booking.date)}
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-1 text-caption text-muted-foreground dark:text-sky-300/70">
-                          <Clock3 aria-hidden="true" className="size-3" />
-                          {booking.timeSlot}
-                        </p>
-                      </td>
-                      <td className="max-w-[11rem] px-3 py-3.5">
-                        <p className="truncate text-caption text-foreground/90 dark:text-paper/90">
-                          {getVehicleLabel(booking.vehicle)}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[0.6rem] uppercase tracking-[0.08em] text-muted-foreground dark:text-sky-400/60">
-                          {booking.vehicle.licensePlate}
-                        </p>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3.5">
-                        <p className="text-caption font-medium tabular-nums text-foreground/90 dark:text-paper/90">
-                          {formatUserCurrency(booking.totalPrice)}
-                        </p>
-                        <div className="mt-1">
-                          {booking.payment ? (
-                            <PaymentStatusBadge
-                              status={booking.payment.status}
-                            />
-                          ) : (
-                            <span className="text-label text-muted-foreground dark:text-sky-400/60">
-                              No payment
+                <tbody>
+                  {bookings.map((booking) => {
+                    return (
+                      <tr key={booking.id} onClick={() => router.push(`/admin/bookings/${booking.id}`)} style={{ cursor: "pointer" }} onMouseEnter={() => prefetchBooking(booking.id)}>
+                        <td>
+                          <div className="flex items-center gap-3">
+                            <span className="grid size-10 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 font-mono text-[0.6rem] font-semibold text-primary dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-100">
+                              {getCustomerInitials(booking.customer)}
                             </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <BookingStatusBadge status={booking.status} />
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center justify-end gap-1">
-                          <Link
-                            href={`/admin/bookings/${booking.id}`}
-                            onMouseEnter={() => prefetchBooking(booking.id)}
-                            onFocus={() => prefetchBooking(booking.id)}
-                            className={buttonClass({
-                              variant: "ghost",
-                              size: "sm",
-                              className:
-                                "h-8 px-2.5 text-muted-foreground hover:text-foreground",
-                            })}
-                          >
-                            Open
-                            <ArrowUpRight
-                              aria-hidden="true"
-                              className="size-3.5"
-                            />
-                          </Link>
-                          {isCancellableStatus(booking.status) && (
-                            <button
-                              type="button"
-                              onClick={() => setCancelTarget(booking)}
-                              title={`Cancel booking #${getBookingShortId(
-                                booking.id
-                              )}`}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-red-500/20 px-2.5 text-caption font-medium text-red-700 transition-colors hover:border-red-500/35 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sea-500/60 dark:border-red-300/20 dark:text-red-200 dark:hover:border-red-300/35 dark:hover:bg-red-400/10 dark:focus-visible:ring-sea-300/60"
+                            <div className="min-w-0">
+                              <p className="truncate text-body-sm font-medium text-foreground">{getCustomerName(booking.customer)}</p>
+                              <p className="mt-0.5 truncate text-caption text-muted-foreground dark:text-sky-300/70">#{getBookingShortId(booking.id)} · {booking.business.name}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td><BookingStatusBadge status={booking.status} /></td>
+                        <td className="text-caption text-muted-foreground dark:text-sky-300/70">
+                          <div className="flex items-center gap-1">
+                            <CalendarDays className="size-3" aria-hidden="true" />
+                            {formatUserDate(booking.date)}
+                          </div>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            <Clock3 className="size-3" aria-hidden="true" />
+                            {booking.timeSlot}
+                          </div>
+                        </td>
+                        <td className="text-caption text-muted-foreground dark:text-sky-300/70">{booking.service.name}</td>
+                        <td className="text-caption text-muted-foreground dark:text-sky-300/70">{getVehicleLabel(booking.vehicle)} · {booking.vehicle.licensePlate}</td>
+                        <td className="text-caption font-medium tabular-nums text-foreground">{formatUserCurrency(booking.totalPrice)}</td>
+                        <td>{booking.payment ? <PaymentStatusBadge status={booking.payment.status} /> : <span className="text-label text-muted-foreground dark:text-sky-400/60">No payment</span>}</td>
+                        <td className="text-caption text-muted-foreground dark:text-sky-300/70">{formatUserDate(booking.createdAt)}</td>
+                        <td>
+                          <div className="flex items-center gap-2">
+                            <Link
+                              href={`/admin/bookings/${booking.id}`}
+                              onMouseEnter={() => prefetchBooking(booking.id)}
+                              className="btn"
+                              style={{ padding: "6px 12px", fontSize: "10px", background: "transparent", borderColor: "var(--border)", color: "var(--muted-foreground)" }}
                             >
-                              <XCircle
-                                aria-hidden="true"
-                                className="size-3.5"
-                              />
-                              Cancel
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                              Open
+                            </Link>
+                            {isCancellableStatus(booking.status) && (
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setCancelTarget(booking);
+                                }}
+                                title={`Cancel booking #${getBookingShortId(booking.id)}`}
+                                className="btn danger"
+                                style={{ padding: "6px 12px", fontSize: "10px" }}
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
-            <div className="divide-y divide-border/45 dark:divide-white/[0.07] lg:hidden">
-              {bookings.map((booking) => (
-                <article key={booking.id} className="p-4">
-                  <div className="flex items-start gap-3">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full border border-sea-500/20 bg-sea-500/10 font-mono text-[0.62rem] font-semibold text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-100">
-                      {getCustomerInitials(booking.customer)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-body-sm font-medium text-foreground">
-                            {getCustomerName(booking.customer)}
-                          </p>
-                          <p className="mt-0.5 truncate text-caption text-muted-foreground dark:text-sky-300/70">
-                            #{getBookingShortId(booking.id)} ·{" "}
-                            {booking.business.name}
-                          </p>
-                        </div>
-                        <BookingStatusBadge status={booking.status} />
-                      </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-surface-raised/40 px-2 py-0.5 text-label text-muted-foreground dark:border-white/10 dark:bg-white/[0.03] dark:text-sky-300/70">
-                          <CalendarDays
-                            aria-hidden="true"
-                            className="size-3"
-                          />
-                          {formatUserDate(booking.date)}
-                        </span>
-                        <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-surface-raised/40 px-2 py-0.5 text-label text-muted-foreground dark:border-white/10 dark:bg-white/[0.03] dark:text-sky-300/70">
-                          <Clock3 aria-hidden="true" className="size-3" />
-                          {booking.timeSlot}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <dl className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-border/50 bg-surface-raised/35 p-2.5 dark:border-white/10 dark:bg-white/[0.025]">
-                    <div>
-                      <dt className="font-mono text-[0.56rem] font-medium uppercase tracking-[0.12em] text-muted-foreground dark:text-sky-400/55">
-                        Service
-                      </dt>
-                      <dd className="mt-0.5 truncate text-caption text-muted-foreground dark:text-sky-300/70">
-                        {booking.service.name}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="font-mono text-[0.56rem] font-medium uppercase tracking-[0.12em] text-muted-foreground dark:text-sky-400/55">
-                        Vehicle
-                      </dt>
-                      <dd className="mt-0.5 truncate text-caption text-muted-foreground dark:text-sky-300/70">
-                        {getVehicleLabel(booking.vehicle)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="font-mono text-[0.56rem] font-medium uppercase tracking-[0.12em] text-muted-foreground dark:text-sky-400/55">
-                        Total
-                      </dt>
-                      <dd className="mt-0.5 text-caption font-medium tabular-nums text-foreground/90 dark:text-paper/90">
-                        {formatUserCurrency(booking.totalPrice)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="font-mono text-[0.56rem] font-medium uppercase tracking-[0.12em] text-muted-foreground dark:text-sky-400/55">
-                        Payment
-                      </dt>
-                      <dd className="mt-0.5">
-                        {booking.payment ? (
-                          <PaymentStatusBadge
-                            status={booking.payment.status}
-                          />
-                        ) : (
-                          <span className="text-label text-muted-foreground dark:text-sky-400/60">
-                            No payment
-                          </span>
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  <div className="mt-3 flex items-center gap-2">
-                    <Link
-                      href={`/admin/bookings/${booking.id}`}
-                      onMouseEnter={() => prefetchBooking(booking.id)}
-                      onFocus={() => prefetchBooking(booking.id)}
-                      className={buttonClass({
-                        variant: "outline",
-                        size: "sm",
-                        className: "flex-1",
-                      })}
-                    >
-                      Open booking
-                      <ArrowUpRight aria-hidden="true" className="size-3.5" />
-                    </Link>
-                    {isCancellableStatus(booking.status) && (
-                      <button
-                        type="button"
-                        onClick={() => setCancelTarget(booking)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-red-500/20 px-3 text-caption font-medium text-red-700 transition-colors hover:border-red-500/35 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sea-500/60 dark:border-red-300/20 dark:text-red-200 dark:hover:border-red-300/35 dark:hover:bg-red-400/10 dark:focus-visible:ring-sea-300/60"
-                      >
-                        <XCircle aria-hidden="true" className="size-3.5" />
-                        Cancel
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
+            <AdminPagination
+              page={page}
+              totalPages={meta.totalPages}
+              total={meta.total}
+              pageSize={PAGE_SIZE}
+              loading={state === "loading"}
+              itemLabel="bookings"
+              onPageChange={setPage}
+            />
           </div>
         )}
 
-        <AdminPagination
-          page={page}
-          totalPages={meta.totalPages}
-          total={meta.total}
-          pageSize={PAGE_SIZE}
-          loading={state === "loading"}
-          itemLabel="bookings"
-          onPageChange={setPage}
-        />
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-label text-muted-foreground dark:text-sky-400/60 mt-3">
+          <span>Source: <code className="font-mono">GET /api/v1/admin/bookings</code></span>
+          <span aria-hidden="true">·</span>
+          <span>Filters and pagination are server-backed</span>
+        </p>
       </section>
-
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-label text-muted-foreground dark:text-sky-400/60">
-        <span>
-          Source: <code className="font-mono">GET /api/v1/admin/bookings</code>
-        </span>
-        <span aria-hidden="true">·</span>
-        <span>Filters and pagination are server-backed</span>
-      </p>
 
       <BookingCancelDialog
         booking={cancelTarget}

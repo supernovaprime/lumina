@@ -11,6 +11,10 @@ export class ListReviewsDto {
   businessId?: string;
 
   @IsOptional()
+  @IsString()
+  q?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)

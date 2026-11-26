@@ -45,8 +45,10 @@ import {
   formatUserDate,
   formatUserDateTime,
 } from "@/components/dashboard/user-utils";
+import { AdminPageHeading } from "@/components/dashboard/AdminPageHeading";
+import { AdminStatCard } from "@/components/dashboard/AdminStatCard";
 import { buttonClass } from "@/components/ui/button";
-import { glassCardClass } from "@/components/ui/glass-card";
+import { glassCardClass, panelCardClass } from "@/components/ui/glass-card";
 import {
   ApiError,
   cancelAdminBooking,
@@ -113,25 +115,19 @@ function ProfileStat({
   tone?: keyof typeof statTone;
 }) {
   return (
-    <div className={glassCardClass("p-4")}>
-      <span
-        className={cn(
-          "grid size-9 place-items-center rounded-xl border",
-          statTone[tone]
-        )}
-      >
-        <Icon aria-hidden="true" className="size-4" />
-      </span>
-      <p className="mt-3 font-mono text-[0.6rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:text-sky-400/60">
-        {label}
-      </p>
-      <p className="mt-1 font-display text-2xl font-semibold tabular-nums text-foreground">
-        {value}
-      </p>
-      <p className="mt-0.5 text-label text-muted-foreground/80 dark:text-sky-400/60">
-        {hint}
-      </p>
-    </div>
+    <AdminStatCard
+      icon={Icon}
+      label={label}
+      value={value}
+      foot={hint}
+      tone={
+        tone === "warning"
+          ? "amber"
+          : tone === "success" || tone === "sky"
+            ? "sky"
+            : "sea"
+      }
+    />
   );
 }
 
@@ -187,7 +183,7 @@ function DetailSkeleton() {
   return (
     <div className="space-y-3">
       <div className="h-9 w-32 animate-pulse rounded-full bg-muted/55 dark:bg-white/[0.055]" />
-      <section className={glassCardClass("p-6 sm:p-8")}>
+      <section className={panelCardClass("p-6 sm:p-8")}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <div className="size-16 animate-pulse rounded-2xl bg-muted/60 dark:bg-white/[0.06]" />
           <div className="min-w-0 flex-1 space-y-2">
@@ -205,7 +201,7 @@ function DetailSkeleton() {
           ))}
         </div>
       </section>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="stats">
         {Array.from({ length: 4 }).map((_, index) => (
           <div
             key={index}
@@ -450,6 +446,12 @@ export function BookingProfile({ id }: { id: string }) {
         Back to bookings
       </Link>
 
+      <AdminPageHeading
+        eyebrow="Booking operations"
+        title="Booking profile"
+        description="Service, customer, payment, and status details for this booking."
+      />
+
       {state === "error" && (
         <div
           className={glassCardClass(
@@ -480,7 +482,8 @@ export function BookingProfile({ id }: { id: string }) {
         </div>
       )}
 
-      <section className={glassCardClass("relative overflow-hidden p-6 sm:p-8")}>
+      <section className="profile-card">
+        <div className="hero-top" aria-hidden="true" />
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full bg-sea-400/20 blur-3xl dark:bg-sea-500/10"
@@ -638,7 +641,7 @@ export function BookingProfile({ id }: { id: string }) {
         </dl>
       </section>
 
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="stats">
         <ProfileStat
           label="Booking total"
           value={formatUserCurrency(booking.totalPrice)}
@@ -671,7 +674,7 @@ export function BookingProfile({ id }: { id: string }) {
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <div className="space-y-3">
-          <section className={glassCardClass("p-5 sm:p-6")}>
+          <section className={panelCardClass("p-5 sm:p-6")}>
             <div className="flex items-start gap-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-sea-500/20 bg-sea-500/10 text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
                 <ReceiptText aria-hidden="true" className="size-[18px]" />
@@ -809,7 +812,7 @@ export function BookingProfile({ id }: { id: string }) {
               </dl>
             </section>
           ) : (
-            <section className={glassCardClass("p-5 sm:p-6")}>
+            <section className={panelCardClass("p-5 sm:p-6")}>
               <div className="flex items-start gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-sea-500/20 bg-sea-500/10 text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
                   <Clock3 aria-hidden="true" className="size-[18px]" />
@@ -872,7 +875,7 @@ export function BookingProfile({ id }: { id: string }) {
         </div>
 
         <div className="space-y-3">
-          <section className={glassCardClass("p-5 sm:p-6")}>
+          <section className={panelCardClass("p-5 sm:p-6")}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-sea-500/20 bg-sea-500/10 text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
@@ -949,7 +952,7 @@ export function BookingProfile({ id }: { id: string }) {
             )}
           </section>
 
-          <section className={glassCardClass("p-5 sm:p-6")}>
+          <section className={panelCardClass("p-5 sm:p-6")}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-amber-500/20 bg-amber-500/10 text-amber-700 dark:border-amber-300/20 dark:bg-amber-300/10 dark:text-amber-200">
@@ -1007,7 +1010,7 @@ export function BookingProfile({ id }: { id: string }) {
             )}
           </section>
 
-          <section className={glassCardClass("p-5 sm:p-6")}>
+          <section className={panelCardClass("p-5 sm:p-6")}>
             <div className="flex items-start gap-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-sky-500/20 bg-sky-500/10 text-sky-700 dark:border-sky-300/20 dark:bg-sky-400/10 dark:text-sky-200">
                 <Phone aria-hidden="true" className="size-[18px]" />

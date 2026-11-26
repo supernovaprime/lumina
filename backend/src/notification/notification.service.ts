@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../libs/prisma/prisma.service';
 import { EmailService } from '../libs/email/email.service';
 import { SmsService } from '../libs/sms/sms.service';
+import { MongoService } from '../libs/mongo/mongo.service';
 
 export type NotificationType =
   | 'booking-created'
@@ -24,6 +25,7 @@ export class NotificationService {
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
     private readonly sms: SmsService,
+    @Optional() private readonly mongo?: MongoService,
   ) {}
 
   async enqueue(
@@ -59,6 +61,19 @@ export class NotificationService {
       },
     });
 
+    await this.persistToMongo({
+      notificationId: notification.id,
+      userId,
+      type,
+      title: template.title,
+      body: template.body,
+      data: data as Record<string, unknown>,
+      channel,
+      status: 'PENDING',
+      sentAt: notification.sentAt,
+      createdAt: notification.createdAt,
+    });
+
     try {
       if (channel === 'EMAIL' && user.email) {
         await this.email.send({
@@ -66,10 +81,7 @@ export class NotificationService {
           subject: template.subject,
           html: template.body,
         });
-        await this.prisma.notification.update({
-          where: { id: notification.id },
-          data: { status: 'SENT', sentAt: new Date() },
-        });
+        await this.updateStatus(notification.id, 'SENT', new Date());
       } else if (channel === 'SMS') {
         const phone = user.phone;
         if (phone) {
@@ -78,32 +90,20 @@ export class NotificationService {
             message: `${template.subject}\n\n${template.body}`,
           });
           if (result.success) {
-            await this.prisma.notification.update({
-              where: { id: notification.id },
-              data: { status: 'SENT', sentAt: new Date() },
-            });
+            await this.updateStatus(notification.id, 'SENT', new Date());
           } else {
-            await this.prisma.notification.update({
-              where: { id: notification.id },
-              data: { status: 'FAILED' },
-            });
+            await this.updateStatus(notification.id, 'FAILED');
           }
         } else {
           this.logger.warn(`No phone number for user ${userId}, SMS not sent`);
-          await this.prisma.notification.update({
-            where: { id: notification.id },
-            data: { status: 'FAILED' },
-          });
+          await this.updateStatus(notification.id, 'FAILED');
         }
       }
     } catch (err: any) {
       this.logger.error(
         `Failed to send notification ${notification.id}: ${err.message}`,
       );
-      await this.prisma.notification.update({
-        where: { id: notification.id },
-        data: { status: 'FAILED' },
-      });
+      await this.updateStatus(notification.id, 'FAILED');
     }
 
     return notification.id;
@@ -210,6 +210,41 @@ export class NotificationService {
       businessName: booking.business.name,
       serviceName: booking.service.name,
     });
+  }
+
+  private async persistToMongo(
+    record: Parameters<MongoService['writeNotification']>[0],
+  ): Promise<void> {
+    if (!this.mongo) return;
+
+    try {
+      await this.mongo.writeNotification(record);
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to persist notification ${record.notificationId} to MongoDB: ${error?.message ?? 'unknown error'}`,
+      );
+    }
+  }
+
+  private async updateStatus(
+    notificationId: string,
+    status: string,
+    sentAt?: Date,
+  ): Promise<void> {
+    await this.prisma.notification.update({
+      where: { id: notificationId },
+      data: sentAt ? { status, sentAt } : { status },
+    });
+
+    if (!this.mongo) return;
+
+    try {
+      await this.mongo.updateNotificationStatus(notificationId, status, sentAt);
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to update notification ${notificationId} in MongoDB: ${error?.message ?? 'unknown error'}`,
+      );
+    }
   }
 
   private getTemplate(type: NotificationType, data: Record<string, any>) {

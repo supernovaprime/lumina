@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { HealthService } from './health.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { MongoService } from '../mongo/mongo.service';
 
 describe('HealthService', () => {
   let service: HealthService;
@@ -14,6 +15,12 @@ describe('HealthService', () => {
 
   const mockRedis = {
     getClient: jest.fn(),
+  };
+
+  const mockMongo = {
+    isConnected: true,
+    databaseName: 'lumina',
+    ping: jest.fn(),
   };
 
   const mockConfig = {
@@ -30,6 +37,7 @@ describe('HealthService', () => {
         GEOCODING_USER_AGENT: 'TestAgent',
         JWT_SECRET: 'real-secret-not-placeholder',
         REDIS_URL: '',
+        MONGODB_URI: 'mongodb://localhost:27017',
       };
       return env[key] ?? fallback ?? '';
     }),
@@ -38,12 +46,14 @@ describe('HealthService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockPrisma.$queryRawUnsafe.mockResolvedValue([{ '?column?': 1 }]);
+    mockMongo.ping.mockResolvedValue(undefined);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         HealthService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: RedisService, useValue: mockRedis },
+        { provide: MongoService, useValue: mockMongo },
         { provide: ConfigService, useValue: mockConfig },
       ],
     }).compile();
@@ -147,13 +157,14 @@ describe('HealthService', () => {
           SENTRY_DSN: 'https://dsn@sentry.io/123',
           GEOCODING_USER_AGENT: 'TestAgent',
           JWT_SECRET: 'real-secret-not-placeholder',
+          MONGODB_URI: 'mongodb://localhost:27017',
         };
         return env[key] ?? fallback ?? '';
       });
       mockRedis.getClient.mockReturnValue({ ping: jest.fn().mockResolvedValue('PONG') });
       const report = await service.checkAll();
       expect(report.status).toBe('ok');
-      expect(report.services.length).toBe(9);
+      expect(report.services.length).toBe(10);
       expect(report.timestamp).toBeDefined();
       expect(report.uptime).toBeGreaterThanOrEqual(0);
     });
@@ -171,6 +182,7 @@ describe('HealthService', () => {
           SENTRY_DSN: 'https://dsn@sentry.io/123',
           GEOCODING_USER_AGENT: 'TestAgent',
           JWT_SECRET: 'real-secret-not-placeholder',
+          MONGODB_URI: 'mongodb://localhost:27017',
         };
         return env[key] ?? fallback ?? '';
       });
@@ -193,6 +205,7 @@ describe('HealthService', () => {
           STORAGE_BUCKET: 'my-bucket',
           SENTRY_DSN: 'https://dsn@sentry.io/123',
           GEOCODING_USER_AGENT: 'TestAgent',
+          MONGODB_URI: 'mongodb://localhost:27017',
         };
         return env[key] ?? fallback ?? '';
       });

@@ -1,8 +1,10 @@
 import {
+  Activity,
   BarChart3,
   CalendarDays,
   LayoutDashboard,
   ScrollText,
+  Settings,
   Star,
   Store,
   Users,
@@ -30,6 +32,12 @@ export const adminNavSections: AdminNavSection[] = [
         label: "Dashboard",
         description: "Platform pulse and quick actions",
         icon: LayoutDashboard,
+      },
+      {
+        href: "/admin/settings",
+        label: "Settings",
+        description: "Profile, security, and preferences",
+        icon: Settings,
       },
     ],
   },
@@ -75,6 +83,12 @@ export const adminNavSections: AdminNavSection[] = [
         label: "Reports",
         description: "CSV exports by date range",
         icon: BarChart3,
+      },
+      {
+        href: "/admin/activity",
+        label: "Activity ledger",
+        description: "Dashboard successes and failures",
+        icon: Activity,
       },
       {
         href: "/admin/audit",

@@ -1,44 +1,63 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle,
-  ArrowRight,
-  ArrowUpRight,
   CalendarDays,
+  CalendarPlus,
   CheckCircle2,
+  ClipboardCheck,
+  FileText,
+  History,
   RefreshCw,
   ShieldCheck,
   Store,
+  UserPlus,
+  XCircle,
   Users,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { AdminCarWatermark } from "@/components/dashboard/AdminCarWatermark";
-import { MetricCard } from "@/components/dashboard/MetricCard";
-import { adminToolkit } from "@/components/dashboard/admin-nav";
-import { buttonClass } from "@/components/ui/button";
-import { Confetti, type ConfettiRef } from "@/components/ui/confetti";
-import { glassCardClass } from "@/components/ui/glass-card";
 import {
   ApiError,
+  createAdminActivityLog,
   getAdminDashboard,
+  listAdminActivityLogs,
   type AdminDashboardMetrics,
 } from "@/lib/api";
-import {
-  clearAdminWelcome,
-  clearSession,
-  getSession,
-  shouldWelcomeAdmin,
-  type AuthSession,
-} from "@/lib/auth";
+import { clearAdminWelcome, clearSession, getSession, shouldWelcomeAdmin, type AuthSession } from "@/lib/auth";
+import { Confetti, type ConfettiRef } from "@/components/ui/confetti";
+import { buttonClass } from "@/components/ui/button";
+import { AdminPageHeading } from "@/components/dashboard/AdminPageHeading";
+import { AdminStatCard } from "@/components/dashboard/AdminStatCard";
 import { cn } from "@/lib/utils";
 
 type LoadState = "loading" | "ready" | "error";
+
+type ActivityStatus = "success" | "failed";
+
+type ActivityEntry = {
+  id: string;
+  actorId: string;
+  title: string;
+  detail: string;
+  status: ActivityStatus;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+const ACTIVITY_STORAGE_KEY = "lumina.admin.activity";
+
+function persistActivityLog(entries: ActivityEntry[]) {
+  try {
+    window.localStorage.setItem(ACTIVITY_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    return;
+  }
+}
 
 const countFormatter = new Intl.NumberFormat("en-US");
 
@@ -58,14 +77,59 @@ function formatCurrency(value: number): string {
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const heroRef = useRef<HTMLElement>(null);
-  const reportRef = useRef<HTMLAnchorElement>(null);
   const confettiRef = useRef<ConfettiRef>(null);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [metrics, setMetrics] = useState<AdminDashboardMetrics | null>(null);
   const [state, setState] = useState<LoadState>("loading");
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [activityLog, setActivityLog] = useState<ActivityEntry[]>([]);
+
+  const pushActivity = useCallback(
+    (entry: Omit<ActivityEntry, "id" | "createdAt" | "updatedAt">) => {
+      const now = new Date().toISOString();
+      const item: ActivityEntry = {
+        ...entry,
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setActivityLog((current) => {
+        const next = [item, ...current].slice(0, 10);
+        persistActivityLog(next);
+        return next;
+      });
+
+      void createAdminActivityLog({
+        title: entry.title,
+        detail: entry.detail,
+        status: entry.status,
+        source: entry.source,
+      }).catch(() => undefined);
+    },
+    []
+  );
+
+  const loadActivity = useCallback(async () => {
+    try {
+      const result = await listAdminActivityLogs({ page: 1, limit: 10 });
+      setActivityLog(result.data.slice(0, 10));
+    } catch {
+      try {
+        const stored = window.localStorage.getItem(ACTIVITY_STORAGE_KEY);
+        if (!stored) return;
+        const parsed = JSON.parse(stored) as ActivityEntry[];
+        if (Array.isArray(parsed)) setActivityLog(parsed.slice(0, 10));
+      } catch {
+        setActivityLog([]);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadActivity();
+  }, [loadActivity]);
 
   const load = useCallback(async () => {
     setState("loading");
@@ -76,7 +140,19 @@ export default function AdminDashboardPage() {
       setMetrics(result);
       setUpdatedAt(new Date());
       setState("ready");
+      pushActivity({
+        actorId: session?.user.id ?? "admin",
+        title: "Dashboard metrics loaded",
+        detail: "Platform overview refreshed successfully.",
+        status: "success",
+        source: "dashboard",
+      });
     } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : "We couldn't load the platform metrics.";
+
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         clearSession();
         toast.error(
@@ -88,18 +164,28 @@ export default function AdminDashboardPage() {
                 : "Your account no longer has admin access.",
           }
         );
+        pushActivity({
+          actorId: session?.user.id ?? "admin",
+          title: "Dashboard access failed",
+          detail: message,
+          status: "failed",
+          source: "dashboard",
+        });
         router.replace("/login");
         return;
       }
 
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "We couldn't load the platform metrics."
-      );
+      setError(message);
       setState("error");
+      pushActivity({
+        actorId: session?.user.id ?? "admin",
+        title: "Dashboard metrics failed",
+        detail: message,
+        status: "failed",
+        source: "dashboard",
+      });
     }
-  }, [router]);
+  }, [pushActivity, router, session?.user.id]);
 
   useEffect(() => {
     setSession(getSession());
@@ -187,368 +273,360 @@ export default function AdminDashboardPage() {
   const activeBusinesses = metrics?.activeBusinesses ?? 0;
   const pendingVerifications = metrics?.pendingVerifications ?? 0;
   const totalUsers = metrics?.totalUsers ?? 0;
-  const isLoading = state === "loading";
+
+  const logQuickAction = (title: string, detail: string) => {
+    pushActivity({
+      actorId: session?.user.id ?? "admin",
+      title,
+      detail,
+      status: "success",
+      source: "dashboard",
+    });
+  };
+
+  const formatActivityTime = (value: string) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      day: "2-digit",
+      month: "short",
+    }).format(date);
+  };
 
   return (
     <div className="space-y-3">
-      <section
-        ref={heroRef}
-        className={glassCardClass("relative overflow-hidden p-6 sm:p-8")}
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-20 size-64 rounded-full bg-sea-400/20 blur-3xl dark:bg-sea-500/10"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 left-1/3 size-56 rounded-full bg-sky-300/20 blur-3xl dark:bg-sky-400/10"
-        />
-        <AdminCarWatermark containerRef={heroRef} parkingRef={reportRef} />
-        <Confetti ref={confettiRef} className="z-0" />
+      <AdminPageHeading
+        eyebrow="Platform overview"
+        title="Dashboard"
+        description="Your command centre for bookings, partners, revenue, and the verification queue."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void load()}
+              disabled={state === "loading"}
+              className={buttonClass({
+                variant: "gradientOutline",
+                size: "default",
+                className: "font-mono text-label uppercase tracking-[0.12em]",
+              })}
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={cn("size-4", state === "loading" && "animate-spin")}
+              />
+              Refresh
+            </button>
+            <Link
+              href="/admin/businesses?status=PENDING"
+              className={buttonClass({
+                variant: "gradient",
+                size: "default",
+                className: "font-mono text-label uppercase tracking-[0.12em]",
+              })}
+            >
+              Review verifications
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <path d="M5 12h14M12 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </Link>
+          </>
+        }
+      />
 
-        <div className="relative z-10 grid gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.55fr)] lg:items-center lg:gap-8">
-          <div className="relative order-1 flex justify-center lg:justify-start">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-4 inset-y-6 rounded-full bg-gradient-to-br from-sea-300/35 via-sky-200/25 to-transparent blur-2xl dark:from-sea-500/20 dark:via-sky-500/10"
-            />
-            <Image
+      {/* Profile Card */}
+      <section className="profile-card" aria-labelledby="profile-name">
+        <Confetti ref={confettiRef} className="z-20" />
+        <div className="hero-main">
+          <div className="onboarding-art" aria-hidden="true">
+            <img
               src="/assets/Onboarding-cuate.svg"
               alt=""
-              width={750}
-              height={500}
-              priority
-              unoptimized
-              className="relative h-auto w-full max-w-[17rem] drop-shadow-[0_28px_48px_-28px_rgba(4,28,40,0.4)] sm:max-w-[21rem] lg:max-w-[24rem] dark:drop-shadow-[0_28px_56px_-28px_rgba(0,0,0,0.7)]"
+              width={280}
+              height={240}
+              loading="eager"
+              decoding="async"
             />
           </div>
-
-          <div className="order-2 min-w-0">
-            <div className="max-w-2xl">
-              <p className="font-mono text-label font-medium uppercase tracking-[0.18em] text-sea-700 dark:text-sea-300">
-                Platform overview
-              </p>
-              <h1 className="mt-2 text-balance bg-gradient-to-r from-sea-800 via-sea-600 to-sea-400 bg-clip-text font-display text-h1 font-semibold text-transparent dark:from-sea-300 dark:via-sky-200 dark:to-white">
-                Welcome back, {displayName}.
-              </h1>
-              <p className="mt-3 max-w-xl text-pretty text-body-sm text-muted-foreground dark:text-sky-300/75">
-                Here is the pulse of Lumina today — bookings, revenue, partners,
-                and the queues that need an admin&apos;s eye.
-              </p>
-              <p className="mt-4 inline-flex items-center gap-2 rounded-full border border-border/60 bg-surface-raised/60 px-3 py-1.5 text-label text-muted-foreground dark:border-white/10 dark:bg-white/[0.04] dark:text-sky-300/75">
-                <CalendarDays aria-hidden="true" className="size-3.5" />
-                {todayLabel}
-              </p>
-            </div>
-
-            <div className="mt-6 flex flex-wrap items-center gap-2">
-              <Link
-                href="/admin/businesses?status=PENDING"
-                className={buttonClass({
-                  variant: "gradient",
-                  size: "default",
-                  className: "group",
-                })}
-              >
-                Review verifications
-                <ArrowRight
-                  aria-hidden="true"
-                  className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
-                />
-              </Link>
-              <Link
-                ref={reportRef}
-                href="/admin/reports"
-                className={buttonClass({ variant: "gradientOutline", size: "default" })}
-              >
-                Generate report
-              </Link>
+          <div className="hero-details">
+            <div className="hero-content">
+              <div className="hero-copy">
+                <div className="identity">
+                  <div className="identity-kicker">
+                    <span className="role-pill font-mono text-label uppercase tracking-[0.12em]">Administrator</span>
+                    <span className="status-pill font-mono text-label uppercase tracking-[0.12em]">Active</span>
+                    <span className="self-pill font-mono text-label uppercase tracking-[0.12em]">Platform admin</span>
+                  </div>
+                  <h2 id="profile-name" className="identity-name font-display text-title sm:text-h3">
+                    {displayName}
+                  </h2>
+                  <div className="contact font-mono text-caption">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <path d="m3 7 9 6 9-6" />
+                    </svg>
+                    {session?.user.email}
+                    <span className="verified font-mono text-label uppercase tracking-[0.12em]">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <path d="m5 12 4 4L19 6" />
+                      </svg>
+                      Email verified
+                    </span>
+                  </div>
+                </div>
+                <div className="hero-buttons">
+                  <Link
+                    href="/admin/reports"
+                    className={buttonClass({
+                      variant: "gradient",
+                      size: "default",
+                      className: "font-mono text-label uppercase tracking-[0.12em]",
+                    })}
+                  >
+                    Generate report
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="M5 12h14M12 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </Link>
+                  <Link
+                    href="/admin/audit"
+                    className={buttonClass({
+                      variant: "gradientOutline",
+                      size: "default",
+                      className: "font-mono text-label uppercase tracking-[0.12em]",
+                    })}
+                  >
+                    Audit trail
+                  </Link>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-
-        <div className="relative z-10 mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/50 pt-4 text-label text-muted-foreground dark:border-white/10 dark:text-sky-400/70">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck
-              aria-hidden="true"
-              className="size-3.5 text-sea-600 dark:text-sea-300"
-            />
-            Signed in as {session?.user.email ?? "admin"}
-          </span>
-          <span className="hidden h-3 w-px bg-border/70 dark:bg-white/10 sm:block" />
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-full px-2 py-1 transition-colors hover:bg-surface hover:text-foreground disabled:opacity-60 dark:hover:bg-white/[0.06]"
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={cn("size-3.5", isLoading && "animate-spin")}
-            />
-            Refresh metrics
-          </button>
-          {updatedAt && (
-            <span>
-              Updated{" "}
-              {updatedAt.toLocaleTimeString("en-GB", {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </span>
-          )}
         </div>
       </section>
 
-      <section aria-labelledby="platform-metrics">
-        <h2 id="platform-metrics" className="sr-only">
-          Platform metrics
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-          <MetricCard
-            label="Bookings today"
-            value={metrics ? formatCount(bookingsToday) : "—"}
-            hint="Created since midnight"
-            icon={CalendarDays}
-            tone="sea"
-            href="/admin/bookings"
-            loading={isLoading}
-          />
-          <MetricCard
-            label="Revenue MTD"
-            value={metrics ? formatCurrency(revenue) : "—"}
-            hint="Completed payments · GHS"
-            icon={Wallet}
-            tone="success"
-            loading={isLoading}
-          />
-          <MetricCard
-            label="Active businesses"
-            value={metrics ? formatCount(activeBusinesses) : "—"}
-            hint="Verified and live"
-            icon={Store}
-            tone="sky"
-            href="/admin/businesses"
-            loading={isLoading}
-          />
-          <MetricCard
-            label="Pending verifications"
-            value={metrics ? formatCount(pendingVerifications) : "—"}
-            hint={
-              metrics
-                ? pendingVerifications > 0
-                  ? "Awaiting review"
-                  : "Queue is clear"
-                : "Unavailable"
-            }
-            icon={ShieldCheck}
-            tone={metrics && pendingVerifications > 0 ? "warning" : "sea"}
-            href="/admin/businesses?status=PENDING"
-            loading={isLoading}
-          />
-          <MetricCard
-            label="Active users"
-            value={metrics ? formatCount(totalUsers) : "—"}
-            hint="Customer and business accounts"
-            icon={Users}
-            tone="sea"
-            href="/admin/users"
-            loading={isLoading}
-          />
+      {/* Stats Grid */}
+      <div className="section-title">
+        <div>
+          <h3>Platform metrics</h3>
+          <p>Key indicators for {todayLabel}</p>
         </div>
+        <span className="range">Live data · Cached 60s</span>
+      </div>
+      <section className="stats" aria-label="Platform statistics">
+        <AdminStatCard
+          icon={CalendarDays}
+          trend="Since midnight"
+          label="Bookings today"
+          value={!metrics ? "—" : formatCount(bookingsToday)}
+          foot="Created since midnight"
+        />
+        <AdminStatCard
+          icon={Wallet}
+          trend="This month"
+          label="Revenue MTD"
+          value={!metrics ? "—" : formatCurrency(revenue)}
+          foot="Completed payments · GHS"
+          tone="sky"
+        />
+        <AdminStatCard
+          icon={Store}
+          trend="Verified"
+          label="Active businesses"
+          value={!metrics ? "—" : formatCount(activeBusinesses)}
+          foot="Verified and live"
+        />
+        <AdminStatCard
+          icon={ShieldCheck}
+          trend={pendingVerifications > 0 ? "Needs review" : "Queue clear"}
+          label="Pending verifications"
+          value={!metrics ? "—" : formatCount(pendingVerifications)}
+          foot="Awaiting admin review"
+          tone={pendingVerifications > 0 ? "amber" : "sea"}
+        />
       </section>
 
-      {state === "error" && (
-        <div
-          className={glassCardClass(
-            "flex flex-col gap-3 border-amber-500/30 p-4 dark:border-amber-300/25 sm:flex-row sm:items-center sm:justify-between"
-          )}
+      {/* Needs Attention */}
+      {pendingVerifications > 0 && (
+        <section
+          className="panel"
+          style={{
+            borderColor: "var(--color-amber-300)",
+            background: "var(--color-amber-50)",
+          }}
         >
-          <div className="flex items-start gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-300">
-              <AlertTriangle aria-hidden="true" className="size-4" />
-            </span>
+          <div className="panel-head">
             <div>
-              <p className="text-body-sm font-medium text-foreground">
-                Metrics are temporarily unavailable
-              </p>
-              <p className="mt-0.5 text-caption text-muted-foreground dark:text-sky-300/70">
-                {error}
-              </p>
+              <h3>Needs attention</h3>
+              <p>{pendingVerifications} business{pendingVerifications === 1 ? "" : "es"} awaiting verification</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className={buttonClass({ variant: "outline", size: "sm" })}
-          >
-            <RefreshCw aria-hidden="true" className="size-4" />
-            Try again
-          </button>
-        </div>
+          <div className="p-4" style={{ background: "var(--surface-raised)" }}>
+            <Link href="/admin/businesses?status=PENDING" className="btn dark">
+              Open queue
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <path d="M5 12h14M12 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </Link>
+          </div>
+        </section>
       )}
 
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-        <section className={glassCardClass("flex flex-col p-5 sm:p-6")}>
-          <div className="flex items-start justify-between gap-3">
+      {/* Quick Actions + Activity Ledger */}
+      <div className="section-title">
+        <div>
+          <h3>Quick Actions</h3>
+          <p>Launch the most common admin tasks and review recent activity</p>
+        </div>
+      </div>
+      <section className="quick-actions-layout" aria-label="Quick actions and activity ledger">
+        <div className="panel quick-actions-panel">
+          <div className="panel-head">
             <div>
-              <h2 className="font-display text-title font-semibold text-foreground">
-                Needs attention
-              </h2>
-              <p className="mt-1 text-caption text-muted-foreground dark:text-sky-300/70">
-                The live queue that benefits most from an admin decision.
-              </p>
+              <h3>Shortcuts</h3>
+              <p>One click to the work that matters</p>
             </div>
-            <span className="rounded-full border border-border/60 bg-surface-raised/70 px-2.5 py-1 font-mono text-[0.62rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04] dark:text-sky-300/75">
-              Live
-            </span>
+            <span className="range">8 actions</span>
           </div>
-
-          {isLoading && !metrics ? (
-            <div className="mt-4 space-y-2.5">
-              <div className="h-24 animate-pulse rounded-xl bg-muted/70 dark:bg-white/[0.06]" />
-              <div className="h-14 animate-pulse rounded-xl bg-muted/50 dark:bg-white/[0.04]" />
-            </div>
-          ) : !metrics ? (
-            <div className="mt-4 flex items-start gap-3 rounded-xl border border-border/60 bg-surface-raised/50 p-4 dark:border-white/10 dark:bg-white/[0.03]">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-sea-500/10 text-sea-700 dark:bg-sea-400/10 dark:text-sea-200">
-                <AlertTriangle aria-hidden="true" className="size-4" />
-              </span>
-              <div>
-                <p className="text-body-sm font-medium text-foreground">
-                  Verification queue unavailable
-                </p>
-                <p className="mt-0.5 text-caption text-muted-foreground dark:text-sky-300/70">
-                  Refresh the metrics to load the current partner queue.
-                </p>
-              </div>
-            </div>
-          ) : pendingVerifications > 0 ? (
-            <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 dark:border-amber-300/25 dark:bg-amber-300/[0.06]">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                <AlertTriangle aria-hidden="true" className="size-4" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-body-sm font-medium text-foreground">
-                  {pendingVerifications} business
-                  {pendingVerifications === 1 ? "" : "es"} awaiting verification
-                </p>
-                <p className="mt-0.5 text-caption text-muted-foreground dark:text-sky-300/70">
-                  Review partner details and approve or reject them from the
-                  verification queue.
-                </p>
-                <Link
-                  href="/admin/businesses?status=PENDING"
-                  className={buttonClass({
-                    variant: "gradient",
-                    size: "sm",
-                    className: "group mt-3",
-                  })}
-                >
-                  Open queue
-                  <ArrowRight
-                    aria-hidden="true"
-                    className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
-                  />
-                </Link>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-4 flex items-start gap-3 rounded-xl border border-green-700/25 bg-green-700/10 p-4 dark:border-green-300/20 dark:bg-green-300/[0.06]">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-green-700/10 text-success dark:bg-green-300/10">
-                <CheckCircle2 aria-hidden="true" className="size-4" />
-              </span>
-              <div>
-                <p className="text-body-sm font-medium text-foreground">
-                  Verification queue is clear
-                </p>
-                <p className="mt-0.5 text-caption text-muted-foreground dark:text-sky-300/70">
-                  Every partner business has been reviewed. New applications
-                  will appear here.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <dl className="mt-5 grid grid-cols-3 gap-2 border-t border-border/50 pt-4 dark:border-white/10">
-            <div>
-              <dt className="font-mono text-[0.6rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:text-sky-400/60">
-                Bookings
-              </dt>
-              <dd className="mt-1 font-display text-xl font-semibold tabular-nums text-foreground">
-                {!metrics ? "—" : formatCount(bookingsToday)}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-mono text-[0.6rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:text-sky-400/60">
-                Live partners
-              </dt>
-              <dd className="mt-1 font-display text-xl font-semibold tabular-nums text-foreground">
-                {!metrics ? "—" : formatCount(activeBusinesses)}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-mono text-[0.6rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:text-sky-400/60">
-                Users
-              </dt>
-              <dd className="mt-1 font-display text-xl font-semibold tabular-nums text-foreground">
-                {!metrics ? "—" : formatCount(totalUsers)}
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <section className={glassCardClass("flex flex-col p-5 sm:p-6")}>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="font-display text-title font-semibold text-foreground">
-                Admin toolkit
-              </h2>
-              <p className="mt-1 text-caption text-muted-foreground dark:text-sky-300/70">
-                Jump straight into the console&apos;s working surfaces.
-              </p>
-            </div>
-            <span className="rounded-full border border-border/60 bg-surface-raised/70 px-2.5 py-1 font-mono text-[0.62rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:border-white/10 dark:bg-white/[0.04] dark:text-sky-300/75">
-              {adminToolkit.length} areas
-            </span>
-          </div>
-
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {adminToolkit.map((item) => {
+          <div className="quick-action-list">
+            {[
+              { href: "/admin/users", label: "Create user", description: "Add a customer or partner", icon: UserPlus, activity: "Create user shortcut opened" },
+              { href: "/admin/bookings", label: "Add bookings", description: "Review and schedule bookings", icon: CalendarPlus, activity: "Add bookings shortcut opened" },
+              { href: "/admin/reports", label: "View reports", description: "Export CSV reports", icon: FileText, activity: "View reports shortcut opened" },
+              { href: "/admin/businesses?status=PENDING", label: "Verify queue", description: "Clear pending businesses", icon: ClipboardCheck, activity: "Verification queue shortcut opened" },
+              { href: "/admin/audit", label: "Audit trail", description: "Inspect platform activity", icon: History, activity: "Audit trail shortcut opened" },
+              { href: "/admin/users", label: "Manage users", description: "Accounts, roles, and access", icon: Users, activity: "Manage users shortcut opened" },
+              { href: "/admin/businesses", label: "Manage businesses", description: "Verification and status", icon: Store, activity: "Manage businesses shortcut opened" },
+              { href: "/admin/reviews", label: "Moderate reviews", description: "Hidden and visible content", icon: ShieldCheck, activity: "Review moderation shortcut opened" },
+            ].map((item) => {
               const Icon = item.icon;
-
               return (
                 <Link
-                  key={item.href}
+                  key={item.label}
                   href={item.href}
-                  className="group flex items-start gap-2.5 rounded-xl border border-border/50 bg-surface-raised/45 p-3 transition-[border-color,background-color,transform] duration-200 hover:-translate-y-0.5 hover:border-sea-500/35 hover:bg-surface-raised/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sea-500/60 dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-sea-300/30 dark:focus-visible:ring-sea-300/60"
+                  onClick={() => logQuickAction(item.label, item.activity)}
+                  className="quick-action-btn group"
                 >
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-sea-500/20 bg-sea-500/10 text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
+                  <span className="quick-action-icon">
                     <Icon aria-hidden="true" className="size-4" />
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center justify-between gap-2 text-body-sm font-medium text-foreground">
+                  <span className="min-w-0">
+                    <span className="block font-display text-body-sm font-semibold text-foreground">
                       {item.label}
-                      <ArrowUpRight
-                        aria-hidden="true"
-                        className="size-3.5 text-muted-foreground/50 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-                      />
                     </span>
-                    <span className="mt-0.5 block text-label leading-snug text-muted-foreground dark:text-sky-400/65">
+                    <span className="mt-0.5 block truncate font-mono text-[0.58rem] uppercase tracking-[0.12em] text-muted-foreground">
                       {item.description}
                     </span>
                   </span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="ml-auto size-4 shrink-0 text-muted group-hover:text-sea-600 transition-colors" aria-hidden="true">
+                    <path d="M5 12h14M12 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </Link>
               );
             })}
           </div>
-        </section>
-      </div>
+        </div>
 
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-label text-muted-foreground dark:text-sky-400/60">
-        <span>
-          Source: <code className="font-mono">GET /api/v1/admin/dashboard</code>
-        </span>
+        <div className="panel activity-ledger">
+          <div className="panel-head">
+            <div>
+              <h3>Activity ledger</h3>
+              <p>Latest 10 successes and failures from this dashboard</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="range">Live</span>
+              <Link href="/admin/activity" className="btn" style={{ padding: "8px 11px" }}>
+                View Full Activity Ledger
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-4" aria-hidden="true">
+                  <path d="M5 12h14M12 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </Link>
+            </div>
+          </div>
+          <div
+            className="activity-list"
+            role="log"
+            aria-live="polite"
+            aria-label="Recent dashboard activity"
+          >
+            {activityLog.length === 0 ? (
+              <div className="activity-empty">
+                <History aria-hidden="true" className="size-5" />
+                <p className="font-display text-body-sm font-semibold text-foreground">
+                  No activity yet
+                </p>
+                <p className="font-mono text-[0.58rem] uppercase tracking-[0.14em] text-muted-foreground">
+                  Dashboard actions will appear here
+                </p>
+              </div>
+            ) : (
+              activityLog.map((entry) => {
+                const failed = entry.status === "failed";
+                const StatusIcon = failed ? XCircle : CheckCircle2;
+
+                return (
+                  <div
+                    key={entry.id}
+                    className={cn(
+                      "activity-entry",
+                      failed ? "activity-entry--failed" : "activity-entry--success",
+                    )}
+                  >
+                    <StatusIcon aria-hidden="true" className="size-4 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-display text-body-sm font-semibold text-foreground">
+                        {entry.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-caption text-muted-foreground">
+                        {entry.detail}
+                      </p>
+                    </div>
+                    <time
+                      dateTime={entry.createdAt}
+                      className="shrink-0 font-mono text-[0.55rem] uppercase tracking-[0.12em] text-muted-foreground"
+                    >
+                      {formatActivityTime(entry.createdAt)}
+                    </time>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Error State */}
+      {state === "error" && (
+        <div
+          className="panel"
+          style={{
+            borderColor: "var(--color-amber-300)",
+            background: "var(--color-amber-50)",
+          }}
+        >
+          <div className="p-4 flex items-start gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <path d="M12 9v4M12 17h.01" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+            <div>
+              <p className="font-medium text-foreground">Metrics are temporarily unavailable</p>
+              <p className="text-caption text-muted mt-1">{error}</p>
+            </div>
+            <button type="button" onClick={() => void load()} className="btn ml-auto" style={{ padding: "8px 12px" }}>
+              <RefreshCw className="size-4" aria-hidden="true" />
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-label text-muted">
+        <span>Source: <code className="font-mono">GET /api/v1/admin/dashboard</code></span>
         <span aria-hidden="true">·</span>
         <span>server-cached for 60 seconds</span>
       </p>

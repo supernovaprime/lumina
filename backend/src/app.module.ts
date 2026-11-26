@@ -5,6 +5,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from './libs/prisma/prisma.module';
 import { RedisModule } from './libs/redis/redis.module';
 import { CacheModule } from './libs/cache/cache.module';
+import { MongoModule } from './libs/mongo/mongo.module';
 import { AuthModule } from './auth/auth.module';
 import { AdminModule } from './admin/admin.module';
 import { BusinessModule } from './business/business.module';
@@ -44,6 +45,7 @@ import { WorkerModule } from './worker/worker.module';
     PrismaModule,
     RedisModule,
     CacheModule,
+    MongoModule,
     HealthModule,
 
     // Feature modules

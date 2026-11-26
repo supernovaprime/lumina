@@ -87,3 +87,14 @@ export function clearAdminWelcome(): void {
     return;
   }
 }
+
+export function updateSession(session: AuthSession): void {
+  if (typeof window === "undefined") return;
+  try {
+    const current = getSession();
+    const remember = current ? true : false;
+    saveSession(session, remember);
+  } catch {
+    // Ignore storage errors
+  }
+}

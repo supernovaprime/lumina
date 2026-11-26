@@ -48,8 +48,10 @@ import {
   formatUserDate,
   formatUserDateTime,
 } from "@/components/dashboard/user-utils";
+import { AdminPageHeading } from "@/components/dashboard/AdminPageHeading";
+import { AdminStatCard } from "@/components/dashboard/AdminStatCard";
 import { buttonClass } from "@/components/ui/button";
-import { glassCardClass } from "@/components/ui/glass-card";
+import { glassCardClass, panelCardClass } from "@/components/ui/glass-card";
 import {
   ApiError,
   deactivateAdminBusiness,
@@ -90,25 +92,19 @@ function ProfileStat({
   tone?: keyof typeof statTone;
 }) {
   return (
-    <div className={glassCardClass("p-4")}>
-      <span
-        className={cn(
-          "grid size-9 place-items-center rounded-xl border",
-          statTone[tone]
-        )}
-      >
-        <Icon aria-hidden="true" className="size-4" />
-      </span>
-      <p className="mt-3 font-mono text-[0.6rem] font-medium uppercase tracking-[0.14em] text-muted-foreground dark:text-sky-400/60">
-        {label}
-      </p>
-      <p className="mt-1 font-display text-2xl font-semibold tabular-nums text-foreground">
-        {value}
-      </p>
-      <p className="mt-0.5 text-label text-muted-foreground/80 dark:text-sky-400/60">
-        {hint}
-      </p>
-    </div>
+    <AdminStatCard
+      icon={Icon}
+      label={label}
+      value={value}
+      foot={hint}
+      tone={
+        tone === "warning"
+          ? "amber"
+          : tone === "success" || tone === "sky"
+            ? "sky"
+            : "sea"
+      }
+    />
   );
 }
 
@@ -142,7 +138,7 @@ function DetailSkeleton() {
   return (
     <div className="space-y-3">
       <div className="h-9 w-32 animate-pulse rounded-full bg-muted/55 dark:bg-white/[0.055]" />
-      <section className={glassCardClass("p-6 sm:p-8")}>
+      <section className={panelCardClass("p-6 sm:p-8")}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <div className="size-16 animate-pulse rounded-2xl bg-muted/60 dark:bg-white/[0.06]" />
           <div className="min-w-0 flex-1 space-y-2">
@@ -160,7 +156,7 @@ function DetailSkeleton() {
           ))}
         </div>
       </section>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="stats five">
         {Array.from({ length: 5 }).map((_, index) => (
           <div
             key={index}
@@ -438,6 +434,12 @@ export function BusinessProfile({ id }: { id: string }) {
         Back to businesses
       </Link>
 
+      <AdminPageHeading
+        eyebrow="Partner network"
+        title="Business profile"
+        description="Verification, services, reviews, and booking activity for this partner."
+      />
+
       {state === "error" && (
         <div
           className={glassCardClass(
@@ -468,7 +470,8 @@ export function BusinessProfile({ id }: { id: string }) {
         </div>
       )}
 
-      <section className={glassCardClass("relative overflow-hidden p-6 sm:p-8")}>
+      <section className="profile-card">
+        <div className="hero-top" aria-hidden="true" />
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-20 -top-24 size-64 rounded-full bg-sea-400/20 blur-3xl dark:bg-sea-500/10"
@@ -651,7 +654,7 @@ export function BusinessProfile({ id }: { id: string }) {
         </dl>
       </section>
 
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="stats five">
         <ProfileStat
           label="Services"
           value={formatUserCount(business.services.length)}
@@ -694,7 +697,7 @@ export function BusinessProfile({ id }: { id: string }) {
       </div>
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-        <section className={glassCardClass("p-5 sm:p-6")}>
+        <section className={panelCardClass("p-5 sm:p-6")}>
           <div className="flex items-start gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-sea-500/20 bg-sea-500/10 text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
               <Store aria-hidden="true" className="size-[18px]" />
@@ -791,7 +794,7 @@ export function BusinessProfile({ id }: { id: string }) {
           </div>
         </section>
 
-        <section className={glassCardClass("p-5 sm:p-6")}>
+        <section className={panelCardClass("p-5 sm:p-6")}>
           <div className="flex items-start gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-sea-500/20 bg-sea-500/10 text-sea-700 dark:border-sea-300/20 dark:bg-sea-400/10 dark:text-sea-200">
               <ShieldCheck aria-hidden="true" className="size-[18px]" />
@@ -909,7 +912,7 @@ export function BusinessProfile({ id }: { id: string }) {
         </section>
       </div>
 
-      <section className={glassCardClass("p-5 sm:p-6")}>
+      <section className={panelCardClass("p-5 sm:p-6")}>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <div className="flex items-center gap-2">

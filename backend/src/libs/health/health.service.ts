@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { MongoService } from '../mongo/mongo.service';
 
 export type ServiceStatus = 'healthy' | 'degraded' | 'down' | 'not_configured';
 
@@ -26,6 +27,7 @@ export class HealthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly mongo: MongoService,
     private readonly config: ConfigService,
   ) {}
 
@@ -33,6 +35,7 @@ export class HealthService {
     const services = await Promise.all([
       this.checkPostgres(),
       this.checkRedis(),
+      this.checkMongo(),
       this.checkMailgun(),
       this.checkMNotify(),
       this.checkStripe(),
@@ -100,6 +103,44 @@ export class HealthService {
     } catch (err: any) {
       return {
         name: 'Redis',
+        status: 'down',
+        message: err?.message || 'Connection failed',
+        latencyMs: Date.now() - start,
+      };
+    }
+  }
+
+  async checkMongo(): Promise<ServiceHealth> {
+    const uri = this.config.get<string>('MONGODB_URI', '').trim();
+    if (!uri) {
+      return {
+        name: 'MongoDB',
+        status: 'not_configured',
+        message: 'MONGODB_URI not set',
+      };
+    }
+
+    if (!this.mongo.isConnected) {
+      return {
+        name: 'MongoDB',
+        status: 'down',
+        message: 'Connection not established',
+      };
+    }
+
+    const start = Date.now();
+    try {
+      await this.mongo.ping();
+      const dbName = this.mongo.databaseName;
+      return {
+        name: 'MongoDB',
+        status: 'healthy',
+        message: `Connected${dbName ? ` (database: ${dbName})` : ''}`,
+        latencyMs: Date.now() - start,
+      };
+    } catch (err: any) {
+      return {
+        name: 'MongoDB',
         status: 'down',
         message: err?.message || 'Connection failed',
         latencyMs: Date.now() - start,

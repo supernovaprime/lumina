@@ -1,12 +1,28 @@
-import { Controller, Get, Patch, Param, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Patch,
+  Param,
+  Query,
+  UseGuards,
+  ParseUUIDPipe,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../libs/common/guards/jwt-auth.guard';
 import { CurrentUser } from '../libs/common/decorators/current-user.decorator';
 import { PrismaService } from '../libs/prisma/prisma.service';
+import { MongoService } from '../libs/mongo/mongo.service';
 
 @Controller('notifications')
 @UseGuards(JwtAuthGuard)
 export class NotificationController {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(NotificationController.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly mongo?: MongoService,
+  ) {}
 
   @Get()
   async list(
@@ -47,6 +63,7 @@ export class NotificationController {
       where: { id },
       data: { status: 'READ' },
     });
+    await this.syncMongo(() => this.mongo!.markNotificationRead(user.userId, id));
 
     return { message: 'Notification marked as read' };
   }
@@ -57,7 +74,20 @@ export class NotificationController {
       where: { userId: user.userId, status: { not: 'READ' } },
       data: { status: 'READ' },
     });
+    await this.syncMongo(() => this.mongo!.markAllNotificationsRead(user.userId));
 
     return { message: 'All notifications marked as read' };
+  }
+
+  private async syncMongo(action: () => Promise<unknown>): Promise<void> {
+    if (!this.mongo) return;
+
+    try {
+      await action();
+    } catch (error: any) {
+      this.logger.error(
+        `MongoDB notification sync failed: ${error?.message ?? 'unknown error'}`,
+      );
+    }
   }
 }

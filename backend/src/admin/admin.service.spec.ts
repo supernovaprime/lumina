@@ -5,6 +5,9 @@ import { CacheService } from '../libs/cache/cache.service';
 import { AuditService } from '../libs/audit/audit.service';
 import { EmailService } from '../libs/email/email.service';
 import { NotFoundException, ConflictException } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
+
+jest.mock('bcrypt');
 
 describe('AdminService', () => {
   let service: AdminService;
@@ -27,12 +30,20 @@ describe('AdminService', () => {
         findUnique: jest.fn(),
         findMany: jest.fn(),
         update: jest.fn(),
+        create: jest.fn(),
+        delete: jest.fn(),
       },
       user: {
         count: jest.fn().mockResolvedValue(3240),
         findUnique: jest.fn(),
         findMany: jest.fn(),
         update: jest.fn(),
+        create: jest.fn(),
+      },
+      customer: {
+        create: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
       },
       refreshToken: { deleteMany: jest.fn() },
       auditLog: { create: jest.fn() },
@@ -62,6 +73,8 @@ describe('AdminService', () => {
     email = {
       send: jest.fn().mockResolvedValue(undefined),
     };
+
+    (bcrypt.hash as jest.Mock).mockResolvedValue('hashedPassword123');
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -372,6 +385,331 @@ describe('AdminService', () => {
       prisma.business.findUnique.mockResolvedValue(null);
       await expect(service.deactivateBusiness('b999')).rejects.toThrow(
         NotFoundException,
+      );
+    });
+  });
+
+  describe('createUser', () => {
+    it('creates a customer user', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({
+        id: 'u1',
+        email: 'new@test.com',
+        role: 'CUSTOMER',
+        isActive: true,
+        createdAt: new Date(),
+      });
+      prisma.customer.create.mockResolvedValue({});
+      prisma.auditLog.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.createUser(
+        {
+          email: 'new@test.com',
+          password: 'Password123',
+          firstName: 'John',
+          lastName: 'Doe',
+          phone: '+233200000000',
+          role: 'CUSTOMER',
+        },
+        'admin1'
+      );
+
+      expect(result.data.email).toBe('new@test.com');
+      expect(result.data.role).toBe('CUSTOMER');
+      expect(result.data.message).toBe('User created successfully');
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            email: 'new@test.com',
+            passwordHash: 'hashedPassword123',
+            role: 'CUSTOMER',
+            isActive: true,
+          }),
+        })
+      );
+      expect(prisma.customer.create).toHaveBeenCalled();
+      expect(prisma.business.create).not.toHaveBeenCalled();
+      expect(prisma.auditLog.create).toHaveBeenCalled();
+    });
+
+    it('creates a business user with pending business', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({
+        id: 'u2',
+        email: 'business@test.com',
+        role: 'BUSINESS',
+        isActive: true,
+        createdAt: new Date(),
+      });
+      prisma.business.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.createUser(
+        {
+          email: 'business@test.com',
+          password: 'Password123',
+          firstName: 'Jane',
+          lastName: 'Smith',
+          phone: '+233201111111',
+          role: 'BUSINESS',
+        },
+        'admin1'
+      );
+
+      expect(result.data.role).toBe('BUSINESS');
+      expect(prisma.business.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            ownerId: 'u2',
+            email: 'business@test.com',
+            verificationStatus: 'PENDING',
+          }),
+        })
+      );
+      expect(prisma.customer.create).not.toHaveBeenCalled();
+    });
+
+    it('throws ConflictException if email exists', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'existing' });
+
+      await expect(
+        service.createUser(
+          {
+            email: 'existing@test.com',
+            password: 'Password123',
+            firstName: 'John',
+            lastName: 'Doe',
+            role: 'CUSTOMER',
+          },
+          'admin1'
+        )
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('hashes password with bcrypt', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({
+        id: 'u3',
+        email: 'hash@test.com',
+        role: 'CUSTOMER',
+        isActive: true,
+        createdAt: new Date(),
+      });
+      prisma.customer.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      await service.createUser(
+        {
+          email: 'hash@test.com',
+          password: 'MySecret123',
+          firstName: 'Test',
+          lastName: 'User',
+          role: 'CUSTOMER',
+        },
+        'admin1'
+      );
+
+      expect(bcrypt.hash).toHaveBeenCalledWith('MySecret123', 12);
+    });
+  });
+
+  describe('updateUser', () => {
+    it('updates customer user fields', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        email: 'test@test.com',
+        role: 'CUSTOMER',
+        isActive: true,
+        customer: { id: 'c1', firstName: 'Old', lastName: 'Name', phone: '123' },
+        business: null,
+      });
+      prisma.user.update.mockResolvedValue({});
+      prisma.customer.update.mockResolvedValue({});
+      prisma.auditLog.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.updateUser(
+        'u1',
+        {
+          firstName: 'New',
+          lastName: 'Name',
+          phone: '+233200000000',
+        },
+        'admin1'
+      );
+
+      expect(result.data.firstName).toBe('New');
+      expect(result.data.lastName).toBe('Name');
+      expect(result.data.message).toBe('User updated successfully');
+      expect(prisma.user.update).toHaveBeenCalled();
+      expect(prisma.customer.update).toHaveBeenCalled();
+      expect(prisma.business.create).not.toHaveBeenCalled();
+    });
+
+    it('updates user role from CUSTOMER to BUSINESS', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        email: 'test@test.com',
+        role: 'CUSTOMER',
+        isActive: true,
+        customer: { id: 'c1', firstName: 'John', lastName: 'Doe', phone: '123' },
+        business: null,
+      });
+      prisma.user.update.mockResolvedValue({});
+      prisma.customer.delete.mockResolvedValue({});
+      prisma.business.create.mockResolvedValue({});
+      prisma.auditLog.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.updateUser(
+        'u1',
+        {
+          role: 'BUSINESS',
+          firstName: 'John',
+          lastName: 'Doe',
+        },
+        'admin1'
+      );
+
+      expect(result.data.role).toBe('BUSINESS');
+      expect(prisma.business.create).toHaveBeenCalled();
+      expect(prisma.customer.delete).toHaveBeenCalled();
+    });
+
+    it('updates user role from BUSINESS to CUSTOMER', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u2',
+        email: 'biz@test.com',
+        role: 'BUSINESS',
+        isActive: true,
+        customer: null,
+        business: { id: 'b1', name: 'Biz Name', phone: '123' },
+      });
+      prisma.user.update.mockResolvedValue({});
+      prisma.business.delete.mockResolvedValue({});
+      prisma.customer.create.mockResolvedValue({});
+      prisma.auditLog.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.updateUser(
+        'u2',
+        {
+          role: 'CUSTOMER',
+          firstName: 'Jane',
+          lastName: 'Smith',
+        },
+        'admin1'
+      );
+
+      expect(result.data.role).toBe('CUSTOMER');
+      expect(prisma.customer.create).toHaveBeenCalled();
+      expect(prisma.business.delete).toHaveBeenCalled();
+    });
+
+    it('updates user role to ADMIN', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u3',
+        email: 'admin@test.com',
+        role: 'CUSTOMER',
+        isActive: true,
+        customer: { id: 'c3', firstName: 'Admin', lastName: 'User', phone: '123' },
+        business: null,
+      });
+      prisma.user.update.mockResolvedValue({});
+      prisma.customer.delete.mockResolvedValue({});
+      prisma.auditLog.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.updateUser(
+        'u3',
+        {
+          role: 'ADMIN',
+        },
+        'admin1'
+      );
+
+      expect(result.data.role).toBe('ADMIN');
+      expect(prisma.customer.delete).toHaveBeenCalled();
+      expect(prisma.business.delete).not.toHaveBeenCalled();
+    });
+
+    it('updates isActive status', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u4',
+        email: 'active@test.com',
+        role: 'CUSTOMER',
+        isActive: false,
+        customer: { id: 'c4', firstName: 'Active', lastName: 'User', phone: '123' },
+        business: null,
+      });
+      prisma.user.update.mockResolvedValue({});
+      prisma.customer.update.mockResolvedValue({});
+      prisma.auditLog.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.updateUser(
+        'u4',
+        {
+          isActive: true,
+        },
+        'admin1'
+      );
+
+      expect(result.data.isActive).toBe(true);
+    });
+
+    it('throws NotFoundException if user not found', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateUser('u999', { firstName: 'Test' }, 'admin1')
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('returns no changes message if no fields provided', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        email: 'test@test.com',
+        role: 'CUSTOMER',
+        isActive: true,
+        customer: { id: 'c1', firstName: 'John', lastName: 'Doe', phone: '123' },
+        business: null,
+      });
+
+      const result = await service.updateUser('u1', {}, 'admin1');
+
+      expect(result.data.message).toBe('No changes made');
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('updates business phone when user has business', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u5',
+        email: 'biz@test.com',
+        role: 'BUSINESS',
+        isActive: true,
+        customer: null,
+        business: { id: 'b5', name: 'Biz Name', phone: '123' },
+      });
+      prisma.user.update.mockResolvedValue({});
+      prisma.business.update.mockResolvedValue({});
+      prisma.auditLog.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.updateUser(
+        'u5',
+        {
+          phone: '+233500000000',
+        },
+        'admin1'
+      );
+
+      expect(prisma.business.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'b5' },
+          data: expect.objectContaining({ phone: '+233500000000' }),
+        })
       );
     });
   });

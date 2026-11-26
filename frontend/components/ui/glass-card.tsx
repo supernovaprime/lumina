@@ -9,6 +9,10 @@ export function glassCardClass(className?: string) {
   return cn(glassCardBase, className);
 }
 
+export function panelCardClass(className?: string) {
+  return cn("panel", className);
+}
+
 export function GlassCard({
   className,
   children,

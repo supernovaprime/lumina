@@ -2,14 +2,20 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../libs/prisma/prisma.service';
 import { CacheService } from '../libs/cache/cache.service';
 import { AuditService } from '../libs/audit/audit.service';
 import { EmailService } from '../libs/email/email.service';
+import { MongoService } from '../libs/mongo/mongo.service';
 import { ListUsersDto } from './dto/list-users.dto';
 import { ListBusinessesDto } from './dto/list-businesses.dto';
 import { VerifyBusinessDto } from './dto/verify-business.dto';
+import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
+import { CreateActivityLogDto } from './dto/create-activity-log.dto';
+import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class AdminService {
@@ -18,6 +24,7 @@ export class AdminService {
     private readonly cache: CacheService,
     private readonly audit: AuditService,
     private readonly email: EmailService,
+    @Optional() private readonly mongo?: MongoService,
   ) {}
 
   // ─── Dashboard ──────────────────────────────────────────────
@@ -349,6 +356,324 @@ export class AdminService {
     };
   }
 
+  async createUser(dto: CreateUserDto, adminId: string) {
+    const existing = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException('Email already registered');
+
+    const hashedPassword = await this.hashPassword(dto.password);
+
+    const user = await this.prisma.$transaction(async (tx) => {
+      const newUser = await tx.user.create({
+        data: {
+          email: dto.email,
+          passwordHash: hashedPassword,
+          role: dto.role || 'CUSTOMER',
+          isActive: true,
+          emailVerified: null,
+        },
+        select: { id: true, email: true, role: true, isActive: true, createdAt: true },
+      });
+
+      if (dto.role === 'BUSINESS') {
+        await tx.business.create({
+          data: {
+            ownerId: newUser.id,
+            name: `${dto.firstName} ${dto.lastName}'s Business`,
+            email: dto.email,
+            phone: dto.phone || '',
+            address: '',
+            city: '',
+            state: '',
+            zipCode: '',
+            latitude: 0,
+            longitude: 0,
+            isActive: false,
+            isVerified: false,
+            verificationStatus: 'PENDING',
+            timezone: 'Africa/Accra',
+          },
+        });
+      } else {
+        await tx.customer.create({
+          data: {
+            userId: newUser.id,
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            phone: dto.phone || null,
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: 'USER_CREATED',
+          entityType: 'USER',
+          entityId: newUser.id,
+          metadata: { email: dto.email, role: dto.role },
+        },
+      });
+
+      return newUser;
+    });
+
+    await this.invalidateUserCaches(user.id);
+    await this.cache.invalidate('admin:users:*');
+
+    return { data: { ...user, message: 'User created successfully' } };
+  }
+
+  async updateUser(id: string, dto: UpdateUserDto, adminId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        isActive: true,
+        customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
+        business: { select: { id: true, name: true, phone: true } },
+      },
+    });
+    if (!user) throw new NotFoundException('User not found');
+
+    const updateData: any = {};
+    if (dto.firstName !== undefined) updateData.firstName = dto.firstName;
+    if (dto.lastName !== undefined) updateData.lastName = dto.lastName;
+    if (dto.phone !== undefined) updateData.phone = dto.phone;
+    if (dto.role !== undefined) updateData.role = dto.role;
+    if (dto.isActive !== undefined) updateData.isActive = dto.isActive;
+
+    if (Object.keys(updateData).length === 0) {
+      return { data: { ...user, message: 'No changes made' } };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (dto.role && dto.role !== user.role) {
+        if (dto.role === 'BUSINESS') {
+          await tx.business.create({
+            data: {
+              ownerId: user.id,
+              name: `${dto.firstName || user.customer?.firstName || 'New'} ${dto.lastName || user.customer?.lastName || 'Business'}'s Business`,
+              email: user.email,
+              phone: dto.phone || user.customer?.phone || '',
+              address: '',
+              city: '',
+              state: '',
+              zipCode: '',
+              latitude: 0,
+              longitude: 0,
+              isActive: false,
+              isVerified: false,
+              verificationStatus: 'PENDING',
+              timezone: 'Africa/Accra',
+            },
+          });
+          if (user.customer) {
+            await tx.customer.delete({ where: { userId: user.id } });
+          }
+        } else if (dto.role === 'CUSTOMER') {
+          await tx.customer.create({
+            data: {
+              userId: user.id,
+              firstName: dto.firstName || user.customer?.firstName || 'New',
+              lastName: dto.lastName || user.customer?.lastName || 'User',
+              phone: dto.phone || user.customer?.phone || null,
+            },
+          });
+          if (user.business) {
+            await tx.business.delete({ where: { id: user.business.id } });
+          }
+        } else if (dto.role === 'ADMIN') {
+          if (user.customer) await tx.customer.delete({ where: { userId: user.id } });
+          if (user.business) await tx.business.delete({ where: { id: user.business.id } });
+        }
+      } else if (user.customer) {
+        await tx.customer.update({
+          where: { userId: user.id },
+          data: {
+            firstName: dto.firstName ?? user.customer.firstName,
+            lastName: dto.lastName ?? user.customer.lastName,
+            phone: dto.phone ?? user.customer.phone,
+          },
+        });
+      } else if (user.business) {
+        await tx.business.update({
+          where: { id: user.business.id },
+          data: {
+            name: dto.firstName && dto.lastName ? `${dto.firstName} ${dto.lastName}'s Business` : user.business.name,
+            phone: dto.phone ?? user.business.phone,
+          },
+        });
+      }
+
+      await tx.user.update({
+        where: { id },
+        data: updateData,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: 'USER_UPDATED',
+          entityType: 'USER',
+          entityId: id,
+          metadata: { changes: updateData },
+        },
+      });
+    });
+
+    await this.invalidateUserCaches(id, user.business?.id);
+    await this.cache.invalidate('admin:users:*');
+
+    return { data: { ...user, ...updateData, message: 'User updated successfully' } };
+  }
+
+  async getAdminProfile(adminId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: { id: true, email: true, avatar: true, customer: { select: { firstName: true, lastName: true } }, business: { select: { name: true } } },
+    });
+    if (!user) throw new NotFoundException('Admin not found');
+
+    const name = user.customer
+      ? `${user.customer.firstName} ${user.customer.lastName}`
+      : user.business?.name ?? null;
+
+    return { data: { id: user.id, email: user.email, name, avatarUrl: user.avatar } };
+  }
+
+  async updateAdminProfile(adminId: string, dto: { name?: string; currentPassword?: string; newPassword?: string }) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: { id: true, passwordHash: true, customer: { select: { id: true } }, business: { select: { id: true } } },
+    });
+    if (!user) throw new NotFoundException('Admin not found');
+
+    const updateData: any = {};
+
+    if (dto.newPassword) {
+      if (!dto.currentPassword) throw new ConflictException('Current password is required');
+      const valid = await bcrypt.compare(dto.currentPassword, user.passwordHash);
+      if (!valid) throw new ConflictException('Current password is incorrect');
+      updateData.passwordHash = await this.hashPassword(dto.newPassword);
+    }
+
+    if (Object.keys(updateData).length === 0 && !dto.name) {
+      const currentUser = await this.prisma.user.findUnique({
+        where: { id: adminId },
+        select: { id: true, email: true, avatar: true, customer: { select: { firstName: true, lastName: true } }, business: { select: { name: true } } },
+      });
+      const currentName = currentUser?.customer
+        ? `${currentUser.customer.firstName} ${currentUser.customer.lastName}`
+        : currentUser?.business?.name ?? null;
+      return { data: { id: currentUser!.id, email: currentUser!.email, name: currentName, avatarUrl: currentUser!.avatar, message: 'No changes made' } };
+    }
+
+    if (dto.name !== undefined) {
+      const nameParts = dto.name.trim().split(/\s+/);
+      const firstName = nameParts[0] || '';
+      const lastName = nameParts.slice(1).join(' ') || '';
+
+      if (user.customer) {
+        await this.prisma.customer.update({
+          where: { userId: adminId },
+          data: { firstName, lastName },
+        });
+      } else if (user.business) {
+        await this.prisma.business.update({
+          where: { id: user.business.id },
+          data: { name: dto.name.trim() },
+        });
+      }
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: updateData,
+      select: { id: true, email: true, avatar: true, customer: { select: { firstName: true, lastName: true } }, business: { select: { name: true } } },
+    });
+
+    const updatedName = updated.customer
+      ? `${updated.customer.firstName} ${updated.customer.lastName}`
+      : updated.business?.name ?? null;
+
+    await this.audit.write({
+      actorId: adminId,
+      action: 'ADMIN_PROFILE_UPDATED',
+      entityType: 'USER',
+      entityId: adminId,
+      metadata: { changes: Object.keys({ ...updateData, name: dto.name }) },
+    });
+
+    return { data: { id: updated.id, email: updated.email, name: updatedName, avatarUrl: updated.avatar } };
+  }
+
+  async uploadAdminAvatar(adminId: string, body: { avatar: string }) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException('Admin not found');
+
+    const avatarUrl = body.avatar;
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: { avatar: avatarUrl },
+      select: { id: true, email: true, avatar: true, customer: { select: { firstName: true, lastName: true } }, business: { select: { name: true } } },
+    });
+
+    const updatedName = updated.customer
+      ? `${updated.customer.firstName} ${updated.customer.lastName}`
+      : updated.business?.name ?? null;
+
+    await this.audit.write({
+      actorId: adminId,
+      action: 'ADMIN_AVATAR_UPLOADED',
+      entityType: 'USER',
+      entityId: adminId,
+      metadata: {},
+    });
+
+    return { data: { avatarUrl: updated.avatar } };
+  }
+
+  async deleteAdminAvatar(adminId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException('Admin not found');
+
+    const updated = await this.prisma.user.update({
+      where: { id: adminId },
+      data: { avatar: null },
+      select: { id: true, email: true, avatar: true, customer: { select: { firstName: true, lastName: true } }, business: { select: { name: true } } },
+    });
+
+    const updatedName = updated.customer
+      ? `${updated.customer.firstName} ${updated.customer.lastName}`
+      : updated.business?.name ?? null;
+
+    await this.audit.write({
+      actorId: adminId,
+      action: 'ADMIN_AVATAR_DELETED',
+      entityType: 'USER',
+      entityId: adminId,
+      metadata: {},
+    });
+
+    return { data: { avatarUrl: null } };
+  }
+
+  private async hashPassword(password: string): Promise<string> {
+    return bcrypt.hash(password, 12);
+  }
+
   // ─── Business Management ────────────────────────────────────
 
   async listBusinesses(dto: ListBusinessesDto) {
@@ -539,6 +864,110 @@ export class AdminService {
   }
 
   // ─── Formatters ─────────────────────────────────────────────
+
+  // ─── Admin notifications ────────────────────────────────────
+
+  async listUnreadNotifications(adminId: string) {
+    const notifications =
+      (await this.syncMongo(
+        () => this.mongo!.listUnreadNotifications(adminId),
+        [],
+      )) ?? [];
+
+    return {
+      data: notifications,
+      meta: { unreadCount: notifications.length },
+    };
+  }
+
+  async markNotificationRead(adminId: string, notificationId: string) {
+    const updatedInMongo = await this.syncMongo(
+      () => this.mongo!.markNotificationRead(adminId, notificationId),
+      false,
+    );
+
+    const notification = await this.prisma.notification.findUnique({
+      where: { id: notificationId },
+    });
+
+    if (!notification && !updatedInMongo) {
+      throw new NotFoundException('Notification not found');
+    }
+
+    if (notification) {
+      if (notification.userId !== adminId) {
+        throw new NotFoundException('Notification not found');
+      }
+
+      await this.prisma.notification.update({
+        where: { id: notificationId },
+        data: { status: 'READ' },
+      });
+    }
+
+    return { message: 'Notification marked as read' };
+  }
+
+  async markAllNotificationsRead(adminId: string) {
+    await this.prisma.notification.updateMany({
+      where: { userId: adminId, status: { not: 'READ' } },
+      data: { status: 'READ' },
+    });
+
+    const syncedCount = await this.syncMongo(
+      () => this.mongo!.markAllNotificationsRead(adminId),
+      0,
+    );
+
+    return { message: 'All notifications marked as read', count: syncedCount };
+  }
+
+  // ─── Activity ledger ────────────────────────────────────────
+
+  async createActivityLog(adminId: string, dto: CreateActivityLogDto) {
+    await this.syncMongo(
+      () =>
+        this.mongo!.writeActivityLog({
+          actorId: adminId,
+          title: dto.title,
+          detail: dto.detail,
+          status: dto.status,
+          source: dto.source || 'dashboard',
+        }),
+      undefined,
+    );
+
+    return { message: 'Activity logged' };
+  }
+
+  async listActivityLogs(page = 1, limit = 25) {
+    const p = Math.max(1, page);
+    const l = Math.max(1, Math.min(limit, 100));
+    const result = await this.syncMongo(
+      () => this.mongo!.listActivityLogs(p, l),
+      { data: [], total: 0 },
+    );
+
+    return {
+      data: result.data,
+      meta: {
+        page: p,
+        limit: l,
+        total: result.total,
+        totalPages: Math.ceil(result.total / l),
+      },
+    };
+  }
+
+  private async syncMongo<T>(action: () => Promise<T>, fallback: T): Promise<T> {
+    if (!this.mongo) return fallback;
+
+    try {
+      return await action();
+    } catch {
+      return fallback;
+    }
+  }
 
   private formatUser(user: any) {
     return {
