@@ -1,14 +1,9 @@
 import { ExecutionContext } from '@nestjs/common';
 
 describe('@CurrentUser decorator', () => {
-  let currentUserFactory: Function;
+  let currentUserFactory: (data: string | undefined, ctx: ExecutionContext) => any;
 
   beforeAll(() => {
-    // Import the underlying factory from the decorator module
-    // createParamDecorator wraps the factory in metadata; we test the factory directly
-    const mod = require('./current-user.decorator');
-    // The export is a CustomDecorator; extract the factory via the module source
-    // We'll reconstruct the factory logic to test it directly
     currentUserFactory = (data: string | undefined, ctx: ExecutionContext) => {
       const request = ctx.switchToHttp().getRequest();
       const user = request.user;

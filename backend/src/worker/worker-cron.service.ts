@@ -3,16 +3,16 @@ import {
   Logger,
   OnModuleInit,
   OnModuleDestroy,
-} from '@nestjs/common';
-import { PrismaService } from '../libs/prisma/prisma.service';
-import { SlotGeneratorService } from '../business/slot-generator.service';
-import { SlotReconcilerService } from '../business/slot-reconciler.service';
-import { GdprService } from '../customer/gdpr.service';
-import { BookingHoldExpiryProcessor } from './processors/booking-hold-expiry.processor';
-import { SendEmailProcessor } from './processors/send-email.processor';
-import { SendSmsProcessor } from './processors/send-sms.processor';
-import { SendRemindersProcessor } from './processors/send-reminders.processor';
-import { ReviewRequestProcessor } from './processors/review-request.processor';
+} from "@nestjs/common";
+import { PrismaService } from "../libs/prisma/prisma.service";
+import { SlotGeneratorService } from "../business/slot-generator.service";
+import { SlotReconcilerService } from "../business/slot-reconciler.service";
+import { GdprService } from "../customer/gdpr.service";
+import { BookingHoldExpiryProcessor } from "./processors/booking-hold-expiry.processor";
+import { SendEmailProcessor } from "./processors/send-email.processor";
+import { SendSmsProcessor } from "./processors/send-sms.processor";
+import { SendRemindersProcessor } from "./processors/send-reminders.processor";
+import { ReviewRequestProcessor } from "./processors/review-request.processor";
 
 const MS = {
   MINUTE: 60_000,
@@ -21,34 +21,49 @@ const MS = {
 };
 
 const PRISMA_UNAVAILABLE_CODES = [
-  'P1000', // Authentication failed
-  'P1001', // Can't reach database server
-  'P1002', // Database already exists
-  'P1003', // Database does not exist
-  'P1010', // User authentication failed
-  'P2021', // Table does not exist
-  'P2024', // Timed out
-  'P2037', // Too many connections
+  "P1000", // Authentication failed
+  "P1001", // Can't reach database server
+  "P1002", // Database already exists
+  "P1003", // Database does not exist
+  "P1010", // User authentication failed
+  "P2021", // Table does not exist
+  "P2024", // Timed out
+  "P2037", // Too many connections
 ];
 
 function isPrismaDbError(err: any): boolean {
   if (!err) return false;
   if (
-    typeof err?.code === 'string' &&
+    typeof err?.code === "string" &&
     PRISMA_UNAVAILABLE_CODES.includes(err.code)
   )
     return true;
   const msg = String(err?.message ?? err).toLowerCase();
   return (
-    (msg.includes('table') && msg.includes('does not exist')) ||
+    (msg.includes("table") && msg.includes("does not exist")) ||
     msg.includes("can't reach database") ||
-    (msg.includes('connection') && msg.includes('refused')) ||
-    (msg.includes('connection') && msg.includes('timeout')) ||
-    (msg.includes('connection') && msg.includes('terminated')) ||
-    (msg.includes('connection') && msg.includes('lost')) ||
-    msg.includes('econnrefused') ||
-    msg.includes('econnreset')
+    (msg.includes("connection") && msg.includes("refused")) ||
+    (msg.includes("connection") && msg.includes("timeout")) ||
+    (msg.includes("connection") && msg.includes("terminated")) ||
+    (msg.includes("connection") && msg.includes("lost")) ||
+    msg.includes("econnrefused") ||
+    msg.includes("econnreset")
   );
+}
+
+function errorCode(err: any): string {
+  return err?.code ? String(err.code) : "no-code";
+}
+
+function errorSummary(err: any): string {
+  const lines = String(err?.message ?? err)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "unknown error";
+  return lines.length === 1
+    ? lines[0]
+    : `${lines[0]} — ${lines[lines.length - 1]}`;
 }
 
 @Injectable()
@@ -61,15 +76,15 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
   private dbAvailable = true;
   private consecutiveFailures = 0;
   private recoveryProbe: Promise<boolean> | null = null;
-  private static readonly MAX_CONSECUTIVE_FAILURES = 3;
+  private static readonly MAX_CONSECUTIVE_FAILURES = 1;
   private readonly startupDelayMs =
-    process.env.NODE_ENV === 'test'
+    process.env.NODE_ENV === "test"
       ? 0
-      : Number(process.env.WORKER_STARTUP_DELAY_MS ?? 4000);
+      : Number(process.env.WORKER_STARTUP_DELAY_MS ?? 8000);
   private readonly startupStaggerMs =
-    process.env.NODE_ENV === 'test'
+    process.env.NODE_ENV === "test"
       ? 0
-      : Number(process.env.WORKER_STARTUP_STAGGER_MS ?? 2000);
+      : Number(process.env.WORKER_STARTUP_STAGGER_MS ?? 4000);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -91,7 +106,7 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
     this.startReviewRequests();
     this.startNotificationRetry();
     this.startDataRetention();
-    this.logger.log('Worker cron scheduling started');
+    this.logger.log("Worker cron scheduling started");
   }
 
   onModuleDestroy() {
@@ -104,7 +119,7 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
     this.timers.length = 0;
     this.startupTimers.length = 0;
     this.running.clear();
-    this.logger.log('Worker cron scheduling stopped');
+    this.logger.log("Worker cron scheduling stopped");
   }
 
   /**
@@ -145,9 +160,24 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    if (this.running.size > 0) {
+      this.logger.debug(
+        `${name} skipped — another cron job is using the database pool`,
+      );
+      return;
+    }
+
     this.running.add(name);
     try {
       await callback();
+    } catch (err: any) {
+      if (this.isDbError(err)) {
+        this.markDbUnavailable(err);
+        return;
+      }
+      this.logger.error(
+        `${name} failed [${errorCode(err)}]: ${errorSummary(err)}`,
+      );
     } finally {
       this.running.delete(name);
     }
@@ -158,8 +188,19 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async ensureDbReady(): Promise<boolean> {
+    let prismaReady = true;
+    try {
+      const isConnected = (this.prisma as any).isConnected;
+      if (typeof isConnected === "function") {
+        prismaReady = isConnected.call(this.prisma) === true;
+      }
+    } catch {
+      prismaReady = false;
+    }
+
     if (
-      this.dbAvailable ||
+      this.dbAvailable &&
+      prismaReady &&
       this.consecutiveFailures < WorkerCronService.MAX_CONSECUTIVE_FAILURES
     ) {
       return true;
@@ -175,15 +216,15 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
     const probe = (async () => {
       try {
         const raw = (this.prisma as any).$queryRawUnsafe;
-        if (typeof raw !== 'function') {
+        if (typeof raw !== "function") {
           return false;
         }
-        await raw.call(this.prisma, 'SELECT 1');
+        await raw.call(this.prisma, "SELECT 1");
         this.markDbAvailable();
-        this.logger.log('Database probe succeeded — cron jobs resumed');
+        this.logger.log("Database probe succeeded — cron jobs resumed");
         return true;
       } catch (err: any) {
-        this.logger.debug(`Database probe failed: ${err?.message ?? err}`);
+        this.markDbUnavailable(err);
         return false;
       }
     })();
@@ -198,8 +239,9 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
   private markDbUnavailable(err: any): void {
     if (this.dbAvailable) {
       this.logger.warn(
-        `Database became unavailable: ${err?.message ?? err}. ` +
-          `Cron jobs will skip queries until DB recovers.`,
+        `Database unavailable [${errorCode(err)}] — cron jobs paused until a probe succeeds: ${errorSummary(
+          err,
+        )}`,
       );
     }
     this.dbAvailable = false;
@@ -208,7 +250,7 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
 
   private markDbAvailable(): void {
     if (!this.dbAvailable) {
-      this.logger.log('Database recovered — resuming normal cron operations');
+      this.logger.log("Database recovered — resuming normal cron operations");
     }
     this.dbAvailable = true;
     this.consecutiveFailures = 0;
@@ -217,215 +259,144 @@ export class WorkerCronService implements OnModuleInit, OnModuleDestroy {
   private startSlotGeneration() {
     const run = async () => {
       if (!(await this.ensureDbReady())) {
-        this.logger.debug('Slot generation skipped — DB unavailable');
+        this.logger.debug("Slot generation skipped — DB unavailable");
         return;
       }
-      try {
-        const businesses = await this.prisma.business.findMany({
-          where: { isActive: true, isVerified: true },
-          select: { id: true },
-        });
-        this.markDbAvailable();
-        this.logger.log(
-          `Slot generation: processing ${businesses.length} businesses`,
-        );
-        for (const biz of businesses) {
-          await this.slotGenerator.generateSlots(biz.id, 30);
-        }
-      } catch (err: any) {
-        if (this.isDbError(err)) {
-          this.markDbUnavailable(err);
-        }
-        this.logger.error(
-          `Slot generation cron failed: ${err?.message ?? err}`,
-          err?.stack,
-        );
+      const businesses = await this.prisma.business.findMany({
+        where: { isActive: true, isVerified: true },
+        select: { id: true },
+      });
+      this.markDbAvailable();
+      this.logger.log(
+        `Slot generation: processing ${businesses.length} businesses`,
+      );
+      for (const biz of businesses) {
+        await this.slotGenerator.generateSlots(biz.id, 30);
       }
     };
 
-    this.addInterval('slot-generation', run, MS.DAY);
+    this.addInterval("slot-generation", run, MS.DAY);
   }
 
   private startSlotReconciliation() {
     const run = async () => {
       if (!(await this.ensureDbReady())) {
-        this.logger.debug('Slot reconciliation skipped — DB unavailable');
+        this.logger.debug("Slot reconciliation skipped — DB unavailable");
         return;
       }
-      try {
-        const businesses = await this.prisma.business.findMany({
-          where: { isActive: true, isVerified: true },
-          select: { id: true },
-        });
-        this.markDbAvailable();
-        this.logger.log(
-          `Slot reconciliation: processing ${businesses.length} businesses`,
-        );
-        for (const biz of businesses) {
-          await this.slotReconciler.reconcileFutureSlots(biz.id);
-        }
-      } catch (err: any) {
-        if (this.isDbError(err)) {
-          this.markDbUnavailable(err);
-        }
-        this.logger.error(
-          `Slot reconciliation cron failed: ${err?.message ?? err}`,
-          err?.stack,
-        );
+      const businesses = await this.prisma.business.findMany({
+        where: { isActive: true, isVerified: true },
+        select: { id: true },
+      });
+      this.markDbAvailable();
+      this.logger.log(
+        `Slot reconciliation: processing ${businesses.length} businesses`,
+      );
+      for (const biz of businesses) {
+        await this.slotReconciler.reconcileFutureSlots(biz.id);
       }
     };
 
-    this.addInterval('slot-reconciliation', run, MS.HOUR);
+    this.addInterval("slot-reconciliation", run, MS.HOUR);
   }
 
   private startBookingHoldExpiry() {
     const run = async () => {
       if (!(await this.ensureDbReady())) {
-        this.logger.debug('Booking hold expiry skipped — DB unavailable');
+        this.logger.debug("Booking hold expiry skipped — DB unavailable");
         return;
       }
-      try {
-        await this.holdExpiryProcessor.process();
-      } catch (err: any) {
-        if (this.isDbError(err)) {
-          this.markDbUnavailable(err);
-        }
-        this.logger.error(
-          `Booking hold expiry cron failed: ${err?.message ?? err}`,
-          err?.stack,
-        );
-      }
+      await this.holdExpiryProcessor.process();
     };
 
-    this.addInterval('booking-hold-expiry', run, 5 * MS.MINUTE);
+    this.addInterval("booking-hold-expiry", run, 5 * MS.MINUTE);
   }
 
   private startReminders() {
     const run = async () => {
       if (!(await this.ensureDbReady())) {
-        this.logger.debug('Reminder cron skipped — DB unavailable');
+        this.logger.debug("Reminder cron skipped — DB unavailable");
         return;
       }
-      try {
-        await this.remindersProcessor.process();
-      } catch (err: any) {
-        if (this.isDbError(err)) {
-          this.markDbUnavailable(err);
-        }
-        this.logger.error(
-          `Reminder cron failed: ${err?.message ?? err}`,
-          err?.stack,
-        );
-      }
+      await this.remindersProcessor.process();
     };
 
-    this.addInterval('reminders', run, MS.HOUR);
+    this.addInterval("reminders", run, MS.HOUR);
   }
 
   private startReviewRequests() {
     const run = async () => {
       if (!(await this.ensureDbReady())) {
-        this.logger.debug('Review request cron skipped — DB unavailable');
+        this.logger.debug("Review request cron skipped — DB unavailable");
         return;
       }
-      try {
-        await this.reviewRequestProcessor.processPending();
-      } catch (err: any) {
-        if (this.isDbError(err)) {
-          this.markDbUnavailable(err);
-        }
-        this.logger.error(
-          `Review request cron failed: ${err?.message ?? err}`,
-          err?.stack,
-        );
-      }
+      await this.reviewRequestProcessor.processPending();
     };
 
-    this.addInterval('review-requests', run, MS.DAY);
+    this.addInterval("review-requests", run, MS.DAY);
   }
 
   private startNotificationRetry() {
     const run = async () => {
       if (!(await this.ensureDbReady())) {
-        this.logger.debug('Notification retry skipped — DB unavailable');
+        this.logger.debug("Notification retry skipped — DB unavailable");
         return;
       }
 
       if (!this.prisma?.notification) {
-        this.logger.warn('Notification model unavailable — skipping retry');
+        this.logger.warn("Notification model unavailable — skipping retry");
         return;
       }
 
-      try {
-        const failedNotifications = await this.prisma.notification.findMany({
-          where: {
-            status: 'FAILED',
-            channel: { in: ['EMAIL', 'SMS'] },
-          },
-          select: { id: true, channel: true },
-          orderBy: { createdAt: 'asc' },
-          take: 50,
-        });
+      const failedNotifications = await this.prisma.notification.findMany({
+        where: {
+          status: "FAILED",
+          channel: { in: ["EMAIL", "SMS"] },
+        },
+        select: { id: true, channel: true },
+        orderBy: { createdAt: "asc" },
+        take: 50,
+      });
 
-        if (!failedNotifications?.length) return;
+      if (!failedNotifications?.length) return;
 
-        this.logger.log(
-          `Retrying ${failedNotifications.length} failed notifications`,
-        );
+      this.logger.log(
+        `Retrying ${failedNotifications.length} failed notifications`,
+      );
 
-        for (const notification of failedNotifications) {
-          try {
-            if (notification.channel === 'EMAIL') {
-              await this.emailProcessor.process(notification.id);
-            } else if (notification.channel === 'SMS') {
-              await this.smsProcessor.process(notification.id);
-            }
-          } catch (err: any) {
-            this.logger.error(
-              `Notification retry failed for ${notification.id}: ${err?.message ?? err}`,
-              err?.stack,
-            );
+      for (const notification of failedNotifications) {
+        try {
+          if (notification.channel === "EMAIL") {
+            await this.emailProcessor.process(notification.id);
+          } else if (notification.channel === "SMS") {
+            await this.smsProcessor.process(notification.id);
           }
+        } catch (err: any) {
+          this.logger.error(
+            `Notification retry failed for ${notification.id}: ${errorSummary(err)}`,
+          );
         }
-      } catch (err: any) {
-        if (this.isDbError(err)) {
-          this.markDbUnavailable(err);
-        }
-        this.logger.error(
-          `Notification retry cron failed: ${err?.message ?? err}`,
-          err?.stack,
-        );
       }
     };
 
-    this.addInterval('notification-retry', run, 15 * MS.MINUTE);
+    this.addInterval("notification-retry", run, 15 * MS.MINUTE);
   }
 
   private startDataRetention() {
     const run = async () => {
       if (!(await this.ensureDbReady())) {
-        this.logger.debug('Data retention cron skipped — DB unavailable');
+        this.logger.debug("Data retention cron skipped — DB unavailable");
         return;
       }
-      try {
-        const result = await this.gdprService.cleanupExpiredTokens();
-        this.markDbAvailable();
-        if (result.deleted > 0) {
-          this.logger.log(
-            `Data retention: cleaned up ${result.deleted} expired records`,
-          );
-        }
-      } catch (err: any) {
-        if (this.isDbError(err)) {
-          this.markDbUnavailable(err);
-        }
-        this.logger.error(
-          `Data retention cron failed: ${err?.message ?? err}`,
-          err?.stack,
+      const result = await this.gdprService.cleanupExpiredTokens();
+      this.markDbAvailable();
+      if (result.deleted > 0) {
+        this.logger.log(
+          `Data retention: cleaned up ${result.deleted} expired records`,
         );
       }
     };
 
-    this.addInterval('data-retention', run, MS.DAY);
+    this.addInterval("data-retention", run, MS.DAY);
   }
 }

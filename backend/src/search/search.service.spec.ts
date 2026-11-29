@@ -44,7 +44,10 @@ describe('SearchService', () => {
     service = module.get<SearchService>(SearchService);
   });
 
-  afterEach(() => jest.clearAllMocks());
+  afterEach(() => {
+    jest.clearAllMocks();
+    jest.useRealTimers();
+  });
 
   describe('search', () => {
     it('returns cached result when available', async () => {
@@ -255,11 +258,13 @@ describe('SearchService', () => {
     });
 
     it('filters by openNow based on operatingHours', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(2026, 10, 29, 12, 0, 0));
+
       const now = new Date();
       const dayOfWeek = now
         .toLocaleDateString('en-US', { weekday: 'long' })
         .toUpperCase();
-      const currentHour = String(now.getHours()).padStart(2, '0');
       const closeHour = String(Math.min(now.getHours() + 2, 23)).padStart(
         2,
         '0',

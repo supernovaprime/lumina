@@ -4,6 +4,7 @@ import { AdminService } from './admin.service';
 import { AdminBookingService } from './admin-booking.service';
 import { AdminReviewService } from './admin-review.service';
 import { AdminReportService } from './admin-report.service';
+import { AdminPaymentService } from './admin-payment.service';
 
 describe('AdminController', () => {
   let controller: AdminController;
@@ -11,6 +12,7 @@ describe('AdminController', () => {
   let bookingService: any;
   let reviewService: any;
   let reportService: any;
+  let paymentService: any;
 
   beforeEach(async () => {
     adminService = {
@@ -43,6 +45,23 @@ describe('AdminController', () => {
       getAuditLog: jest.fn().mockResolvedValue({ data: [], meta: { total: 0 } }),
     };
 
+    paymentService = {
+      listPayments: jest.fn().mockResolvedValue({
+        data: [],
+        meta: { page: 1, limit: 25, total: 0, totalPages: 0 },
+        summary: {
+          totalAmount: 0,
+          completedAmount: 0,
+          refundedAmount: 0,
+          completedCount: 0,
+          failedCount: 0,
+          refundedCount: 0,
+          processingCount: 0,
+        },
+      }),
+      getPayment: jest.fn().mockResolvedValue({ data: { id: 'pay1' } }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AdminController],
       providers: [
@@ -50,6 +69,7 @@ describe('AdminController', () => {
         { provide: AdminBookingService, useValue: bookingService },
         { provide: AdminReviewService, useValue: reviewService },
         { provide: AdminReportService, useValue: reportService },
+        { provide: AdminPaymentService, useValue: paymentService },
       ],
     }).compile();
 

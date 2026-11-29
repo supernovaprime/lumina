@@ -32,21 +32,19 @@ export class AdminReviewService {
       if (maxRating) where.rating.lte = maxRating;
     }
 
-    const [reviews, total] = await Promise.all([
-      this.prisma.review.findMany({
-        where,
-        include: {
-          customer: {
-            include: { user: { select: { email: true } } },
-          },
-          business: { select: { name: true } },
+    const reviews = await this.prisma.review.findMany({
+      where,
+      include: {
+        customer: {
+          include: { user: { select: { email: true } } },
         },
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      this.prisma.review.count({ where }),
-    ]);
+        business: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    const total = await this.prisma.review.count({ where });
 
     return {
       data: reviews,

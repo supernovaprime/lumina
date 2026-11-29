@@ -29,6 +29,6 @@ export class UpdateVehicleDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^[A-Z0-9\-]+$/i)
+  @Matches(/^[A-Z0-9-]+$/i)
   licensePlate?: string;
 }

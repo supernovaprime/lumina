@@ -27,6 +27,7 @@ describe('WorkerCronService', () => {
       business: { findMany: jest.fn().mockResolvedValue([]) },
       booking: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRawUnsafe: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn(),
     };
     slotGenerator = { generateSlots: jest.fn().mockResolvedValue({ created: 0 }) };
@@ -299,7 +300,7 @@ describe('WorkerCronService', () => {
       service.onModuleInit();
       await new Promise((r) => setTimeout(r, 50));
       expect((service as any).dbAvailable).toBe(false);
-      expect((service as any).consecutiveFailures).toBeGreaterThanOrEqual(3);
+      expect((service as any).consecutiveFailures).toBeGreaterThanOrEqual(1);
 
       service.onModuleDestroy();
       (service as any).dbAvailable = false;
@@ -315,6 +316,7 @@ describe('WorkerCronService', () => {
     it('should skip crons when DB already marked unavailable', async () => {
       (service as any).dbAvailable = false;
       (service as any).consecutiveFailures = 3;
+      prisma.$queryRawUnsafe.mockRejectedValue(new Error('Database unavailable'));
 
       service.onModuleInit();
       await new Promise((r) => setTimeout(r, 50));

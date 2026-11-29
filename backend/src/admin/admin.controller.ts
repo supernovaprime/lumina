@@ -9,6 +9,7 @@ import { AdminService } from './admin.service';
 import { AdminBookingService } from './admin-booking.service';
 import { AdminReviewService } from './admin-review.service';
 import { AdminReportService } from './admin-report.service';
+import { AdminPaymentService } from './admin-payment.service';
 import { ListUsersDto } from './dto/list-users.dto';
 import { DeactivateUserDto } from './dto/deactivate-user.dto';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -22,8 +23,10 @@ import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { ListReviewsDto } from './dto/list-reviews.dto';
 import { HideReviewDto } from './dto/hide-review.dto';
 import { GenerateReportDto } from './dto/generate-report.dto';
+import { ListReportJobsDto } from './dto/list-report-jobs.dto';
 import { AuditLogDto } from './dto/audit-log.dto';
 import { CreateActivityLogDto } from './dto/create-activity-log.dto';
+import { ListAdminPaymentsDto } from './dto/list-admin-payments.dto';
 
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -34,6 +37,7 @@ export class AdminController {
     private readonly bookingService: AdminBookingService,
     private readonly reviewService: AdminReviewService,
     private readonly reportService: AdminReportService,
+    private readonly paymentService: AdminPaymentService,
   ) {}
 
   // ─── Dashboard ──────────────────────────────────────────────
@@ -85,6 +89,18 @@ export class AdminController {
     @Body() body: CreateActivityLogDto,
   ) {
     return this.adminService.createActivityLog(adminId, body);
+  }
+
+  // ─── Payments ────────────────────────────────────────────────
+
+  @Get('payments')
+  async listPayments(@Query() query: ListAdminPaymentsDto) {
+    return this.paymentService.listPayments(query);
+  }
+
+  @Get('payments/:id')
+  async getPayment(@Param('id', ParseUUIDPipe) id: string) {
+    return this.paymentService.getPayment(id);
   }
 
   // ─── User Management ────────────────────────────────────────
@@ -240,6 +256,11 @@ export class AdminController {
     @CurrentUser('id') adminId: string,
   ) {
     return this.reportService.generateReport(query, adminId);
+  }
+
+  @Get('reports/jobs')
+  async listReportJobs(@Query() query: ListReportJobsDto) {
+    return this.reportService.listReportJobs(query);
   }
 
   @Get('reports/:jobId')

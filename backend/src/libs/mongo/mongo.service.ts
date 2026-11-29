@@ -42,7 +42,7 @@ export interface MongoActivityLogRecord {
   actorId: string;
   title: string;
   detail: string;
-  status: 'success' | 'failed';
+  status: 'success' | 'failed' | 'warning' | 'info';
   source: string;
   metadata?: Record<string, unknown>;
   createdAt: Date;
@@ -84,7 +84,7 @@ export interface AdminActivityLogView {
   actorId: string;
   title: string;
   detail: string;
-  status: 'success' | 'failed';
+  status: 'success' | 'failed' | 'warning' | 'info';
   source: string;
   createdAt: string;
   updatedAt: string;
@@ -128,7 +128,12 @@ const activityLogSchema = new Schema<MongoActivityLogRecord>(
     actorId: { type: String, required: true },
     title: { type: String, required: true },
     detail: { type: String, required: true },
-    status: { type: String, required: true, enum: ['success', 'failed'] },
+    status: {
+      type: String,
+      required: true,
+      enum: ['success', 'failed', 'warning', 'info'],
+      default: 'info',
+    },
     source: { type: String, required: true, default: 'dashboard' },
     metadata: { type: Schema.Types.Mixed, default: {} },
   },

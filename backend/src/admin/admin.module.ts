@@ -4,6 +4,7 @@ import { AdminService } from './admin.service';
 import { AdminBookingService } from './admin-booking.service';
 import { AdminReviewService } from './admin-review.service';
 import { AdminReportService } from './admin-report.service';
+import { AdminPaymentService } from './admin-payment.service';
 import { PrismaModule } from '../libs/prisma/prisma.module';
 import { CacheModule } from '../libs/cache/cache.module';
 import { AuditModule } from '../libs/audit/audit.module';
@@ -21,12 +22,14 @@ import { CsvModule } from '../libs/csv/csv.module';
     AdminBookingService,
     AdminReviewService,
     AdminReportService,
+    AdminPaymentService,
   ],
   exports: [
     AdminService,
     AdminBookingService,
     AdminReviewService,
     AdminReportService,
+    AdminPaymentService,
   ],
 })
 export class AdminModule {}

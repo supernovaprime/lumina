@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" width="360" height="96">
+  <defs>
+    <radialGradient id="headerBgGlow" cx="15%" cy="42%" r="58%">
+      <stop offset="0%" stop-color="#337cff" stop-opacity="0.18" />
+      <stop offset="52%" stop-color="#2bdfff" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#f8fafc" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="headerCyanArc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2bdfff" />
+      <stop offset="50%" stop-color="#337cff" />
+      <stop offset="100%" stop-color="#7357ff" />
+    </linearGradient>
+    <linearGradient id="headerPurpleArc" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7357ff" />
+      <stop offset="50%" stop-color="#337cff" />
+      <stop offset="100%" stop-color="#2bdfff" />
+    </linearGradient>
+    <linearGradient id="headerWingLeft" x1="0%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#2bdfff" />
+      <stop offset="45%" stop-color="#337cff" />
+      <stop offset="100%" stop-color="#0b132b" />
+    </linearGradient>
+    <linearGradient id="headerWingRight" x1="100%" y1="0%" x2="20%" y2="100%">
+      <stop offset="0%" stop-color="#7357ff" />
+      <stop offset="50%" stop-color="#337cff" />
+      <stop offset="100%" stop-color="#0b132b" />
+    </linearGradient>
+    <linearGradient id="headerPrism" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
+      <stop offset="35%" stop-color="#2bdfff" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#337cff" stop-opacity="0.2" />
+    </linearGradient>
+    <linearGradient id="headerGlass" x1="0%" y1="0%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.8" />
+      <stop offset="50%" stop-color="#2bdfff" stop-opacity="0.3" />
+      <stop offset="100%" stop-color="#7357ff" stop-opacity="0.05" />
+    </linearGradient>
+    <linearGradient id="headerSpray" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2bdfff" stop-opacity="0.9" />
+      <stop offset="60%" stop-color="#337cff" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#7357ff" stop-opacity="0.05" />
+    </linearGradient>
+    <filter id="headerSpark" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.4" result="blur1" />
+      <feGaussianBlur stdDeviation="3.2" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur2" />
+        <feMergeNode in="blur1" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <style>
+    .header-title {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-weight: 800;
+      letter-spacing: 0.28em;
+      fill: #f8fafc;
+    }
+    .header-sub {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      font-size: 6.5px;
+      fill: #2bdfff;
+    }
+  </style>
+
+  <circle cx="52" cy="43" r="52" fill="url(#headerBgGlow)" />
+
+  <g transform="translate(52 48) scale(0.2) translate(-400 -205)">
+    <path d="M 235 205 C 235 115 310 50 400 50 C 490 50 565 115 565 205" fill="none" stroke="url(#headerCyanArc)" stroke-width="5" stroke-linecap="round" opacity="0.85" />
+    <path d="M 565 205 C 565 295 490 360 400 360 C 310 360 235 295 235 205" fill="none" stroke="url(#headerPurpleArc)" stroke-width="5" stroke-linecap="round" opacity="0.85" />
+
+    <circle cx="400" cy="205" r="142" fill="none" stroke="#2bdfff" stroke-width="3" stroke-dasharray="12 10" opacity="0.65" />
+    <circle cx="400" cy="205" r="118" fill="none" stroke="#7357ff" stroke-width="2.2" stroke-dasharray="5 7" opacity="0.5" />
+
+    <g opacity="0.85">
+      <polygon points="310,95 320,105 375,170 365,170" fill="url(#headerSpray)" />
+      <polygon points="490,95 480,105 425,170 435,170" fill="url(#headerSpray)" />
+      <polygon points="230,205 240,198 335,203 335,207" fill="url(#headerSpray)" />
+      <polygon points="570,205 560,198 465,203 465,207" fill="url(#headerSpray)" />
+      <polygon points="315,315 325,305 375,245 365,245" fill="url(#headerSpray)" />
+      <polygon points="485,315 475,305 425,245 435,245" fill="url(#headerSpray)" />
+    </g>
+
+    <rect x="302" y="88" width="14" height="10" rx="3" fill="#2bdfff" filter="url(#headerSpark)" />
+    <rect x="484" y="88" width="14" height="10" rx="3" fill="#7357ff" filter="url(#headerSpark)" />
+    <rect x="222" y="200" width="10" height="14" rx="3" fill="#2bdfff" filter="url(#headerSpark)" />
+    <rect x="568" y="200" width="10" height="14" rx="3" fill="#7357ff" filter="url(#headerSpark)" />
+    <rect x="308" y="312" width="14" height="10" rx="3" fill="#7357ff" filter="url(#headerSpark)" />
+    <rect x="478" y="312" width="14" height="10" rx="3" fill="#2bdfff" filter="url(#headerSpark)" />
+
+    <circle cx="400" cy="50" r="6" fill="#2bdfff" filter="url(#headerSpark)" />
+    <circle cx="565" cy="205" r="5" fill="#7357ff" filter="url(#headerSpark)" />
+    <circle cx="400" cy="360" r="6" fill="#2bdfff" filter="url(#headerSpark)" />
+    <circle cx="235" cy="205" r="5" fill="#337cff" filter="url(#headerSpark)" />
+
+    <circle cx="400" cy="205" r="88" fill="#0b132b" stroke="url(#headerCyanArc)" stroke-width="4" />
+    <circle cx="400" cy="205" r="82" fill="none" stroke="#2bdfff" stroke-width="1.4" stroke-dasharray="4 6" opacity="0.5" />
+
+    <g transform="translate(400 205) scale(0.56) translate(-400 -205)">
+      <polygon points="400,65 520,135 500,265 400,345 300,265 280,135" fill="#060a17" opacity="0.98" />
+      <polygon points="400,65 300,265 280,135" fill="url(#headerWingLeft)" />
+      <polygon points="400,345 300,265 360,265" fill="#182747" opacity="0.9" />
+      <polygon points="400,65 500,265 520,135" fill="url(#headerWingRight)" />
+      <polygon points="400,345 500,265 440,265" fill="#1e1847" opacity="0.9" />
+      <polygon points="400,90 455,155 455,245 400,295 345,245 345,155" fill="#0e1938" />
+      <polygon points="400,90 455,155 400,195" fill="url(#headerGlass)" opacity="0.85" />
+      <polygon points="400,90 345,155 400,195" fill="url(#headerCyanArc)" opacity="0.9" />
+      <polygon points="345,155 400,195 345,245" fill="#2bdfff" opacity="0.5" />
+      <polygon points="455,155 400,195 455,245" fill="#7357ff" opacity="0.5" />
+      <polygon points="400,195 455,245 400,295" fill="url(#headerCyanArc)" opacity="0.9" />
+      <polygon points="400,195 345,245 400,295" fill="url(#headerPurpleArc)" opacity="0.85" />
+      <polygon points="400,75 410,195 400,315 390,195" fill="url(#headerPrism)" />
+      <path d="M 400 70 L 515 137 L 497 260 L 400 338" fill="none" stroke="#2bdfff" stroke-width="4" opacity="0.85" />
+      <path d="M 400 70 L 285 137 L 303 260 L 400 338" fill="none" stroke="#7357ff" stroke-width="4" opacity="0.8" />
+      <line x1="398" y1="72" x2="310" y2="135" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" opacity="0.95" />
+      <line x1="400" y1="72" x2="480" y2="125" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" opacity="0.8" />
+      <g transform="translate(400 68)" filter="url(#headerSpark)">
+        <path d="M 0 -22 Q 0 0 22 0 Q 0 0 0 22 Q 0 0 -22 0 Q 0 0 0 -22 Z" fill="#ffffff" />
+        <circle cx="0" cy="0" r="4" fill="#2bdfff" />
+      </g>
+      <circle cx="400" cy="195" r="7" fill="#ffffff" filter="url(#headerSpark)" />
+      <circle cx="400" cy="195" r="3.5" fill="#2bdfff" />
+    </g>
+
+    <g transform="translate(400 50)" filter="url(#headerSpark)">
+      <path d="M 0 -20 Q 0 0 20 0 Q 0 0 0 20 Q 0 0 -20 0 Q 0 0 0 -20 Z" fill="#ffffff" />
+      <circle cx="0" cy="0" r="3" fill="#2bdfff" />
+    </g>
+    <g transform="translate(490 115) scale(0.65)" filter="url(#headerSpark)">
+      <path d="M 0 -18 Q 0 0 18 0 Q 0 0 0 18 Q 0 0 -18 0 Q 0 0 0 -18 Z" fill="#ffffff" />
+      <circle cx="0" cy="0" r="3" fill="#2bdfff" />
+    </g>
+    <g transform="translate(310 295) scale(0.55)" filter="url(#headerSpark)">
+      <path d="M 0 -16 Q 0 0 16 0 Q 0 0 0 16 Q 0 0 -16 0 Q 0 0 0 -16 Z" fill="#ffffff" />
+      <circle cx="0" cy="0" r="2.5" fill="#7357ff" />
+    </g>
+  </g>
+
+  <g transform="translate(108 0)">
+    <text x="0" y="39" class="header-title" font-size="25">LUMINA</text>
+    <circle cx="150" cy="29" r="3.2" fill="#2bdfff" filter="url(#headerSpark)" />
+    <g transform="translate(0 53)">
+      <line x1="0" y1="0" x2="230" y2="0" stroke="url(#headerCyanArc)" stroke-width="1.8" stroke-linecap="round" />
+      <polygon points="115,-3.2 118.2,0 115,3.2 111.8,0" fill="#2bdfff" filter="url(#headerSpark)" />
+    </g>
+    <text x="0" y="72" class="header-sub">CAR WASH MANAGEMENT SYSTEM</text>
+  </g>
+</svg>

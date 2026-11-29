@@ -260,6 +260,7 @@ model Payment {
 
   @@index([createdAt])
   @@index([status, createdAt])
+  @@index([status, createdAt, bookingId])
 }
 
 // ============================================
@@ -306,6 +307,8 @@ model Review {
   @@index([businessId])
   @@index([customerId])
   @@index([isHidden])
+  @@index([businessId, createdAt])
+  @@index([createdAt])
 }
 
 // ============================================
@@ -410,6 +413,8 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([action])
   @@index([createdAt])
+  @@index([entityType, action, createdAt])
+  @@index([actorId, createdAt])
 }
 
 model IdempotencyKey {
@@ -437,6 +442,8 @@ model ReportJob {
 
   @@index([adminId])
   @@index([status])
+  @@index([createdAt])
+  @@index([status, createdAt])
 }
 
 // ============================================

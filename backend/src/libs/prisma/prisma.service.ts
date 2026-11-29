@@ -36,7 +36,7 @@ const eventLogConfig = () => ({
 const CONNECTION_RESET_LOG =
   /connectionreset|forcibly closed|error in postgresql connection|kind:\s*io|econnreset|10054/i;
 
-const SLOW_QUERY_DEFAULT_MS = 2000;
+const SLOW_QUERY_DEFAULT_MS = 1000;
 const KEEPALIVE_INTERVAL_MS = 4 * 60 * 1000;
 
 const SUPABASE_POOLER_HOST = /\.pooler\.supabase\.com$/i;
@@ -46,6 +46,11 @@ const SUPABASE_POOLER_HOST = /\.pooler\.supabase\.com$/i;
  * Prisma pool is too small or has no timeouts. Normalize the URL at runtime so
  * a stale .env cannot silently reintroduce those defaults.
  */
+function positiveIntEnv(name: string, fallback: number): number {
+  const value = Number.parseInt(process.env[name] ?? "", 10);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
 function normalizeDatabaseUrl(
   url: string | undefined,
   mode: "pooler" | "direct",
@@ -60,15 +65,18 @@ function normalizeDatabaseUrl(
   if (SUPABASE_POOLER_HOST.test(parsed.hostname)) {
     if (mode === "pooler") {
       parsed.searchParams.set("pgbouncer", "true");
-      if (!parsed.searchParams.has("connection_limit")) {
-        parsed.searchParams.set("connection_limit", "10");
-      }
-      if (!parsed.searchParams.has("pool_timeout")) {
-        parsed.searchParams.set("pool_timeout", "20");
-      }
-      if (!parsed.searchParams.has("connect_timeout")) {
-        parsed.searchParams.set("connect_timeout", "15");
-      }
+      parsed.searchParams.set(
+        "connection_limit",
+        String(positiveIntEnv("PRISMA_CONNECTION_LIMIT", 8)),
+      );
+      parsed.searchParams.set(
+        "pool_timeout",
+        String(positiveIntEnv("PRISMA_POOL_TIMEOUT_SECONDS", 20)),
+      );
+      parsed.searchParams.set(
+        "connect_timeout",
+        String(positiveIntEnv("PRISMA_CONNECT_TIMEOUT_SECONDS", 15)),
+      );
     } else {
       if (!parsed.searchParams.has("connection_limit")) {
         parsed.searchParams.set("connection_limit", "2");
@@ -185,9 +193,10 @@ function attachLogListeners(client: PrismaClient, logger: Logger): void {
   try {
     (client as any).$on("error", (event: any) => {
       const message = String(event?.message ?? event);
+      const target = String(event?.target ?? "");
       const suffix = [
         event?.code ? `code=${event.code}` : null,
-        event?.target ? `target=${event.target}` : null,
+        target ? `target=${target}` : null,
       ]
         .filter(Boolean)
         .join(" ");
@@ -200,6 +209,20 @@ function attachLogListeners(client: PrismaClient, logger: Logger): void {
         );
         return;
       }
+
+      if (
+        target === "$queryRawUnsafe" &&
+        (TRANSIENT_DB_MESSAGE.test(message) ||
+          TRANSIENT_DB_CODES.has(String(event?.code)))
+      ) {
+        logger.debug(
+          `PostgreSQL probe failed — engine will retry${
+            suffix ? ` (${suffix})` : ""
+          }`,
+        );
+        return;
+      }
+
       logger.error(`Prisma error${suffix ? ` (${suffix})` : ""}: ${message}`);
     });
     (client as any).$on("warn", (event: any) => {
@@ -328,21 +351,6 @@ function withQueryRetry(client: PrismaClient, logger: Logger): PrismaClient {
   return extended as unknown as PrismaClient;
 }
 
-function buildClient(useDirectUrl: boolean, logger: Logger): PrismaClient {
-  const directUrl = normalizeDatabaseUrl(process.env.DIRECT_URL, "direct");
-  const pooledUrl = normalizeDatabaseUrl(process.env.DATABASE_URL, "pooler");
-  const targetUrl = useDirectUrl ? directUrl : pooledUrl;
-  const targetLabel = useDirectUrl ? "DIRECT_URL" : "DATABASE_URL";
-
-  logger.log(
-    `Creating Prisma client for ${describeDatabaseUrl(targetUrl, targetLabel)}`,
-  );
-
-  const base = new PrismaClient(prismaClientOptions(targetUrl));
-  attachLogListeners(base, logger);
-  return withQueryRetry(base, logger);
-}
-
 function isReachabilityError(error: any): boolean {
   return (
     error?.code === "P1001" ||
@@ -452,7 +460,7 @@ export class PrismaService
         }
         const value = target._client[prop as keyof PrismaClient];
         if (typeof value === "function") {
-          return (value as Function).bind(target._client);
+          return (value as (...args: any[]) => any).bind(target._client);
         }
         return value;
       },
@@ -467,8 +475,11 @@ export class PrismaService
       `PostgreSQL pooled target: ${describeDatabaseUrl(pooledUrl, "DATABASE_URL")}`,
     );
     if (directUrl) {
-      this.logger.log(
-        `PostgreSQL direct fallback: ${describeDatabaseUrl(directUrl, "DIRECT_URL")}`,
+      this.logger.debug(
+        `DIRECT_URL is reserved for migrations and is not used by the API runtime: ${describeDatabaseUrl(
+          directUrl,
+          "DIRECT_URL",
+        )}`,
       );
     }
 
@@ -482,29 +493,6 @@ export class PrismaService
       this.connected = true;
       this.startKeepAlive();
       return;
-    }
-
-    if (directUrl) {
-      this.logger.warn(
-        `Pooler unreachable — falling back to direct connection ${describeDatabaseUrl(
-          directUrl,
-          "DIRECT_URL",
-        )}`,
-      );
-      await this._client.$disconnect().catch(() => {});
-      this._client = buildClient(true, this.logger);
-
-      const direct = await connectWithRetry(
-        this._client,
-        "direct connection",
-        directUrl,
-        this.logger,
-      );
-      if (direct) {
-        this.connected = true;
-        this.startKeepAlive();
-        return;
-      }
     }
 
     this.logger.warn(
@@ -558,7 +546,7 @@ export class PrismaService
     this.recoveryTimer = setInterval(async () => {
       const started = Date.now();
       try {
-        await this._client.$connect();
+        await this._client.$queryRawUnsafe("SELECT 1");
         this.connected = true;
         if (this.recoveryTimer) {
           clearInterval(this.recoveryTimer);

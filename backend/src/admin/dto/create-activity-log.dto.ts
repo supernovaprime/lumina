@@ -17,8 +17,8 @@ export class CreateActivityLogDto {
   @MaxLength(500)
   detail!: string;
 
-  @IsIn(['success', 'failed'])
-  status!: 'success' | 'failed';
+  @IsIn(['success', 'failed', 'warning', 'info'])
+  status!: 'success' | 'failed' | 'warning' | 'info';
 
   @IsOptional()
   @IsString()

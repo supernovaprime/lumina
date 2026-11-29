@@ -15,13 +15,13 @@ export class PaymentController {
   @Post()
   @Roles('CUSTOMER')
   @HttpCode(201)
-  create(@CurrentUser() user: any, @Body() dto: CreatePaymentDto) {
-    return this.paymentService.createPayment(user.userId, dto);
+  create(@CurrentUser('id') userId: string, @Body() dto: CreatePaymentDto) {
+    return this.paymentService.createPayment(userId, dto);
   }
 
   @Post(':id/refund')
   @Roles('ADMIN')
-  refund(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: RefundPaymentDto) {
-    return this.paymentService.refund(id, dto, user.userId);
+  refund(@CurrentUser('id') adminId: string, @Param('id') id: string, @Body() dto: RefundPaymentDto) {
+    return this.paymentService.refund(id, dto, adminId);
   }
 }

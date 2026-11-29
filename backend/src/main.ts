@@ -56,6 +56,7 @@ async function bootstrap() {
     logger: ['error', 'warn', 'log'],
     rawBody: true,
   });
+  app.enableShutdownHooks();
 
   const configService = app.get(ConfigService);
 

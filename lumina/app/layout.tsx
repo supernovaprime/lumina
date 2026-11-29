@@ -1,15 +1,16 @@
-import { Geist, Geist_Mono } from "next/font/google"
+import type { Metadata } from "next"
 
 import "./globals.css"
+import { RouteLoadingProvider } from "@/components/route-loading"
 import { ThemeProvider } from "@/components/theme-provider"
-import { cn } from "@/lib/utils";
+import { ToastViewport } from "@/components/toast"
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'})
-
-const fontMono = Geist_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-})
+export const metadata: Metadata = {
+  icons: {
+    icon: [{ url: "/svgs/lumina.svg", type: "image/svg+xml", sizes: "any" }],
+    shortcut: "/svgs/lumina.svg",
+  },
+}
 
 export default function RootLayout({
   children,
@@ -17,13 +18,14 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={cn("antialiased", fontMono.variable, "font-sans", geist.variable)}
-    >
+    <html lang="en" suppressHydrationWarning>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <RouteLoadingProvider>
+            {children}
+            <ToastViewport />
+          </RouteLoadingProvider>
+        </ThemeProvider>
       </body>
     </html>
   )

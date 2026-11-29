@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException, BadRequestException } from '@nestjs/common';
+import { NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { AdminReportService } from './admin-report.service';
 import { PrismaService } from '../libs/prisma/prisma.service';
 import { R2Service } from '../libs/r2/r2.service';
@@ -17,6 +17,8 @@ describe('AdminReportService', () => {
         create: jest.fn(),
         update: jest.fn(),
         findUnique: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
       },
       booking: { findMany: jest.fn() },
       payment: { findMany: jest.fn() },
@@ -49,6 +51,56 @@ describe('AdminReportService', () => {
   });
 
   afterEach(() => jest.clearAllMocks());
+
+  describe('listReportJobs', () => {
+    it('should return the most recent jobs with metadata and filters', async () => {
+      prisma.reportJob.findMany.mockResolvedValue([
+        {
+          id: 'job1',
+          type: 'bookings',
+          status: 'COMPLETED',
+          fileUrl: 'https://r2.example.com/report.csv',
+          rowcount: 3,
+          error: null,
+          filters: { from: '2026-09-01', to: '2026-09-14' },
+          createdAt: new Date('2026-09-14T00:00:00Z'),
+          completedAt: new Date('2026-09-14T00:01:00Z'),
+        },
+      ]);
+      prisma.reportJob.count.mockResolvedValue(1);
+
+      const result = await service.listReportJobs({ page: 1, limit: 50 });
+
+      expect(result.data[0]).toMatchObject({
+        jobId: 'job1',
+        status: 'COMPLETED',
+        rowcount: 3,
+        from: '2026-09-01',
+        to: '2026-09-14',
+      });
+      expect(result.meta).toEqual({ page: 1, limit: 50, total: 1, totalPages: 1 });
+    });
+
+    it('should apply a status filter', async () => {
+      prisma.reportJob.findMany.mockResolvedValue([]);
+      prisma.reportJob.count.mockResolvedValue(0);
+
+      await service.listReportJobs({ status: 'FAILED' });
+
+      expect(prisma.reportJob.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { status: 'FAILED' } }),
+      );
+    });
+
+    it('should fail fast when the database is disconnected', async () => {
+      prisma.isConnected = jest.fn().mockReturnValue(false);
+
+      await expect(service.listReportJobs()).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(prisma.reportJob.findMany).not.toHaveBeenCalled();
+    });
+  });
 
   describe('generateReport', () => {
     it('should generate a bookings report with CSV and upload', async () => {

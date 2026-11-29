@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { WebhooksController } from './webhooks.controller';
 import { PaymentService } from '../payment/payment.service';
 import { ConfigService } from '@nestjs/config';
+import Stripe from 'stripe';
 
 describe('WebhooksController', () => {
   let controller: WebhooksController;
@@ -157,7 +158,6 @@ describe('WebhooksController', () => {
     });
 
     it('processes event when signature is valid', async () => {
-      const Stripe = require('stripe');
       const stripeInstance = new Stripe('sk_test_fake');
       const webhookSecret = 'whsec_test_secret';
 

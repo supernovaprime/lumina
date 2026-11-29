@@ -23,6 +23,6 @@ export class CreateVehicleDto {
   color?: string;
 
   @IsString()
-  @Matches(/^[A-Z0-9\-]+$/i)
+  @Matches(/^[A-Z0-9-]+$/i)
   licensePlate!: string;
 }

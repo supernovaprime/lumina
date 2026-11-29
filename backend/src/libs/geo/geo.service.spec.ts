@@ -5,6 +5,11 @@ import { PrismaService } from '../prisma/prisma.service';
 describe('GeoService', () => {
   let service: GeoService;
   let prisma: any;
+  const originalFetch = global.fetch;
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+  });
 
   beforeEach(async () => {
     prisma = {
@@ -52,6 +57,13 @@ describe('GeoService', () => {
 
   describe('geocode', () => {
     it('returns GeocodedAddress for valid address', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue([
+          { lat: '40.7128', lon: '-74.0060', display_name: 'New York, NY' },
+        ]),
+      }) as any;
+
       const result = await service.geocode('New York, NY');
       if (result) {
         expect(result).toHaveProperty('latitude');
@@ -61,6 +73,11 @@ describe('GeoService', () => {
     });
 
     it('returns null for empty results', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue([]),
+      }) as any;
+
       const result = await service.geocode('xyznonexistentplace12345');
       expect(result).toBeNull();
     });

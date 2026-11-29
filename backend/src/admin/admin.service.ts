@@ -115,39 +115,37 @@ export class AdminService {
       ];
     }
 
-    const [users, total] = await Promise.all([
-      this.prisma.user.findMany({
-        where,
-        relationLoadStrategy: 'join',
-        select: {
-          id: true,
-          email: true,
-          role: true,
-          isActive: true,
-          emailVerified: true,
-          lastLoginAt: true,
-          createdAt: true,
-          customer: {
-            select: {
-              firstName: true,
-              lastName: true,
-              phone: true,
-              _count: { select: { vehicles: true, bookings: true } },
-            },
-          },
-          business: {
-            select: {
-              name: true,
-              _count: { select: { services: true, bookings: true } },
-            },
+    const users = await this.prisma.user.findMany({
+      where,
+      relationLoadStrategy: 'join',
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        isActive: true,
+        emailVerified: true,
+        lastLoginAt: true,
+        createdAt: true,
+        customer: {
+          select: {
+            firstName: true,
+            lastName: true,
+            phone: true,
+            _count: { select: { vehicles: true, bookings: true } },
           },
         },
-        orderBy: { [sortBy]: sortOrder },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      this.prisma.user.count({ where }),
-    ]);
+        business: {
+          select: {
+            name: true,
+            _count: { select: { services: true, bookings: true } },
+          },
+        },
+      },
+      orderBy: { [sortBy]: sortOrder },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    const total = await this.prisma.user.count({ where });
 
     const result = {
       data: users.map((u) => this.formatUser(u)),
@@ -701,20 +699,18 @@ export class AdminService {
       ];
     }
 
-    const [businesses, total] = await Promise.all([
-      this.prisma.business.findMany({
-        where,
-        relationLoadStrategy: 'join',
-        include: {
-          owner: { select: { id: true, email: true } },
-          _count: { select: { services: true, bookings: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      this.prisma.business.count({ where }),
-    ]);
+    const businesses = await this.prisma.business.findMany({
+      where,
+      relationLoadStrategy: 'join',
+      include: {
+        owner: { select: { id: true, email: true } },
+        _count: { select: { services: true, bookings: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    const total = await this.prisma.business.count({ where });
 
     const result = {
       data: businesses,

@@ -17,22 +17,13 @@ export class BookingHoldExpiryProcessor {
 
     const cutoff = new Date(Date.now() - 15 * 60 * 1000);
 
-    let expiredBookings: any[];
-    try {
-      expiredBookings = await this.prisma.booking.findMany({
-        where: {
-          status: 'PENDING',
-          createdAt: { lt: cutoff },
-        },
-        select: { id: true, timeSlotId: true },
-      });
-    } catch (err: any) {
-      this.logger.error(
-        `Hold expiry query failed: ${err?.message ?? err}`,
-        err?.stack,
-      );
-      return;
-    }
+    const expiredBookings = await this.prisma.booking.findMany({
+      where: {
+        status: 'PENDING',
+        createdAt: { lt: cutoff },
+      },
+      select: { id: true, timeSlotId: true },
+    });
 
     if (!expiredBookings?.length) return;
 
@@ -57,7 +48,7 @@ export class BookingHoldExpiryProcessor {
             },
           });
 
-          if (booking.timeSlot_rel && booking.timeSlotId) {
+          if (booking.timeSlotId) {
             await tx.timeSlot.update({
               where: { id: booking.timeSlotId },
               data: {
@@ -71,8 +62,7 @@ export class BookingHoldExpiryProcessor {
         this.logger.log(`Expired booking ${booking.id} cancelled`);
       } catch (err: any) {
         this.logger.error(
-          `Failed to expire booking ${booking.id}: ${err?.message ?? err}`,
-          err?.stack,
+          `Failed to expire booking ${booking.id}: ${String(err?.message ?? err).split('\n')[0]}`,
         );
       }
     }

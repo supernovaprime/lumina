@@ -37,25 +37,23 @@ export class AdminBookingService {
       if (to) where.createdAt.lte = new Date(to);
     }
 
-    const [bookings, total] = await Promise.all([
-      this.prisma.booking.findMany({
-        where,
-        relationLoadStrategy: 'join',
-        include: {
-          customer: {
-            select: { firstName: true, lastName: true, phone: true },
-          },
-          business: { select: { name: true, city: true } },
-          service: { select: { name: true, basePrice: true } },
-          vehicle: { select: { make: true, model: true, licensePlate: true } },
-          payment: { select: { status: true, amount: true } },
+    const bookings = await this.prisma.booking.findMany({
+      where,
+      relationLoadStrategy: 'join',
+      include: {
+        customer: {
+          select: { firstName: true, lastName: true, phone: true },
         },
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      this.prisma.booking.count({ where }),
-    ]);
+        business: { select: { name: true, city: true } },
+        service: { select: { name: true, basePrice: true } },
+        vehicle: { select: { make: true, model: true, licensePlate: true } },
+        payment: { select: { status: true, amount: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    const total = await this.prisma.booking.count({ where });
 
     return {
       data: bookings,

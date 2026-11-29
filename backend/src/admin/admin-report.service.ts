@@ -1,9 +1,18 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { PrismaService } from '../libs/prisma/prisma.service';
 import { R2Service } from '../libs/r2/r2.service';
 import { CsvService, CsvColumn } from '../libs/csv/csv.service';
 import { GenerateReportDto } from './dto/generate-report.dto';
+import { ListReportJobsDto } from './dto/list-report-jobs.dto';
 import { AuditLogDto } from './dto/audit-log.dto';
+
+const REPORT_URL_TTL_MS = 60 * 60 * 1000;
 
 @Injectable()
 export class AdminReportService {
@@ -15,7 +24,30 @@ export class AdminReportService {
     private readonly csv: CsvService,
   ) {}
 
+  async listReportJobs(dto: ListReportJobsDto = {}) {
+    this.assertDbConnected();
+
+    const page = dto.page ?? 1;
+    const limit = dto.limit ?? 50;
+    const where: any = dto.status ? { status: dto.status } : {};
+
+    const jobs = await this.prisma.reportJob.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    const total = await this.prisma.reportJob.count({ where });
+
+    return {
+      data: jobs.map((job) => this.toReportJob(job)),
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
   async generateReport(dto: GenerateReportDto, adminId: string) {
+    this.assertDbConnected();
+
     const fromDate = new Date(dto.from);
     const toDate = new Date(dto.to);
     const diffDays = Math.ceil(
@@ -61,17 +93,7 @@ export class AdminReportService {
           },
         });
 
-        return {
-          data: {
-            jobId: updated.id,
-            status: updated.status,
-            downloadUrl: updated.fileUrl,
-            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-            rowcount: updated.rowcount,
-            createdAt: updated.createdAt,
-            completedAt: updated.completedAt,
-          },
-        };
+        return { data: this.toReportJob(updated) };
       }
 
       const updated = await this.prisma.reportJob.update({
@@ -83,16 +105,7 @@ export class AdminReportService {
         },
       });
 
-      return {
-        data: {
-          jobId: updated.id,
-          status: updated.status,
-          downloadUrl: null,
-          rowcount: 0,
-          createdAt: updated.createdAt,
-          completedAt: updated.completedAt,
-        },
-      };
+      return { data: this.toReportJob(updated) };
     } catch (error) {
       await this.prisma.reportJob.update({
         where: { id: job.id },
@@ -106,35 +119,24 @@ export class AdminReportService {
 
       return {
         data: {
-          jobId: job.id,
+          ...this.toReportJob(job),
           status: 'FAILED',
           error: error instanceof Error ? error.message : 'Unknown error',
-          createdAt: job.createdAt,
         },
       };
     }
   }
 
   async getReportStatus(jobId: string) {
+    this.assertDbConnected();
+
     const job = await this.prisma.reportJob.findUnique({
       where: { id: jobId },
     });
 
     if (!job) throw new NotFoundException('Report job not found');
 
-    return {
-      data: {
-        jobId: job.id,
-        type: job.type,
-        status: job.status,
-        downloadUrl: job.fileUrl,
-        expiresAt: job.fileUrl ? new Date(Date.now() + 60 * 60 * 1000) : null,
-        rowcount: job.rowcount,
-        error: job.error,
-        createdAt: job.createdAt,
-        completedAt: job.completedAt,
-      },
-    };
+    return { data: this.toReportJob(job) };
   }
 
   async getAuditLog(dto: AuditLogDto) {
@@ -150,19 +152,63 @@ export class AdminReportService {
       if (to) where.createdAt.lte = new Date(to);
     }
 
-    const [entries, total] = await Promise.all([
-      this.prisma.auditLog.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      this.prisma.auditLog.count({ where }),
-    ]);
+    const entries = await this.prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    const total = await this.prisma.auditLog.count({ where });
 
     return {
       data: entries,
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  private assertDbConnected(): void {
+    const connected = (this.prisma as any).isConnected?.();
+    if (connected === false) {
+      throw new ServiceUnavailableException({
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Reports are unavailable while the database is offline. Try again once connectivity returns.',
+      });
+    }
+  }
+
+  private reportFilters(filters: unknown): {
+    from?: string;
+    to?: string;
+    businessId?: string;
+  } {
+    if (!filters || typeof filters !== 'object' || Array.isArray(filters)) {
+      return {};
+    }
+
+    const value = filters as Record<string, unknown>;
+    return {
+      ...(typeof value.from === 'string' ? { from: value.from } : {}),
+      ...(typeof value.to === 'string' ? { to: value.to } : {}),
+      ...(typeof value.businessId === 'string' ? { businessId: value.businessId } : {}),
+    };
+  }
+
+  private toReportJob(job: any) {
+    const filters = this.reportFilters(job?.filters);
+
+    return {
+      jobId: job.id,
+      type: job.type,
+      status: job.status,
+      downloadUrl: job.fileUrl ?? null,
+      expiresAt: job.fileUrl
+        ? new Date(Date.now() + REPORT_URL_TTL_MS).toISOString()
+        : null,
+      rowcount: job.rowcount ?? null,
+      error: job.error ?? null,
+      createdAt: job.createdAt,
+      completedAt: job.completedAt ?? null,
+      ...filters,
     };
   }
 
