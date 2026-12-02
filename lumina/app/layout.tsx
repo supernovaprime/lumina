@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 
+import "@fortawesome/fontawesome-free/css/all.min.css"
 import "./globals.css"
 import { RouteLoadingProvider } from "@/components/route-loading"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -18,7 +19,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
       <body>
         <ThemeProvider>
           <RouteLoadingProvider>

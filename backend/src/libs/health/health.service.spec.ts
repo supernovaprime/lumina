@@ -4,6 +4,7 @@ import { HealthService } from './health.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { MongoService } from '../mongo/mongo.service';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
 describe('HealthService', () => {
   let service: HealthService;
@@ -20,6 +21,11 @@ describe('HealthService', () => {
   const mockMongo = {
     isConnected: true,
     databaseName: 'lumina',
+    ping: jest.fn(),
+  };
+
+  const mockCloudinary = {
+    isConfigured: true,
     ping: jest.fn(),
   };
 
@@ -47,6 +53,8 @@ describe('HealthService', () => {
     jest.clearAllMocks();
     mockPrisma.$queryRawUnsafe.mockResolvedValue([{ '?column?': 1 }]);
     mockMongo.ping.mockResolvedValue(undefined);
+    mockCloudinary.isConfigured = true;
+    mockCloudinary.ping.mockResolvedValue(undefined);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -54,6 +62,7 @@ describe('HealthService', () => {
         { provide: PrismaService, useValue: mockPrisma },
         { provide: RedisService, useValue: mockRedis },
         { provide: MongoService, useValue: mockMongo },
+        { provide: CloudinaryService, useValue: mockCloudinary },
         { provide: ConfigService, useValue: mockConfig },
       ],
     }).compile();
@@ -122,6 +131,26 @@ describe('HealthService', () => {
       expect(service.checkSupabaseStorage().status).toBe('healthy');
     });
 
+    it('checkCloudinary should return healthy when ping succeeds', async () => {
+      const result = await service.checkCloudinary();
+      expect(result.status).toBe('healthy');
+      expect(result.message).toBe('Connected');
+      expect(mockCloudinary.ping).toHaveBeenCalled();
+    });
+
+    it('checkCloudinary should return not_configured without credentials', async () => {
+      mockCloudinary.isConfigured = false;
+      const result = await service.checkCloudinary();
+      expect(result.status).toBe('not_configured');
+    });
+
+    it('checkCloudinary should return down when ping fails', async () => {
+      mockCloudinary.ping.mockRejectedValue(new Error('Invalid credentials'));
+      const result = await service.checkCloudinary();
+      expect(result.status).toBe('down');
+      expect(result.message).toContain('Invalid credentials');
+    });
+
     it('checkSentry should return healthy when configured', () => {
       expect(service.checkSentry().status).toBe('healthy');
     });
@@ -164,7 +193,7 @@ describe('HealthService', () => {
       mockRedis.getClient.mockReturnValue({ ping: jest.fn().mockResolvedValue('PONG') });
       const report = await service.checkAll();
       expect(report.status).toBe('ok');
-      expect(report.services.length).toBe(10);
+      expect(report.services.length).toBe(11);
       expect(report.timestamp).toBeDefined();
       expect(report.uptime).toBeGreaterThanOrEqual(0);
     });

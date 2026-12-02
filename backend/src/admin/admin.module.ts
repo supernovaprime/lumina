@@ -11,9 +11,11 @@ import { AuditModule } from '../libs/audit/audit.module';
 import { EmailModule } from '../libs/email/email.module';
 import { R2Module } from '../libs/r2/r2.module';
 import { CsvModule } from '../libs/csv/csv.module';
+import { NotificationModule } from '../notification/notification.module';
+import { CloudinaryModule } from '../libs/cloudinary/cloudinary.module';
 
 @Module({
-  imports: [PrismaModule, CacheModule, AuditModule, EmailModule, R2Module, CsvModule],
+  imports: [PrismaModule, CacheModule, AuditModule, EmailModule, R2Module, CsvModule, NotificationModule, CloudinaryModule],
   controllers: [
     AdminController,
   ],

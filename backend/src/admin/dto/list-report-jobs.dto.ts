@@ -7,6 +7,10 @@ export class ListReportJobsDto {
   status?: string;
 
   @IsOptional()
+  @IsIn(['bookings', 'revenue', 'businesses', 'users'])
+  type?: string;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)

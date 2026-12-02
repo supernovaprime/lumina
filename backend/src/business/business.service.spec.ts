@@ -70,6 +70,7 @@ describe('BusinessService', () => {
       expect(prisma.business.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ ownerId: 'owner1', name: 'Wash Co' }),
       }));
+      expect(cache.del).toHaveBeenCalledWith(CacheService.dashboardKey());
     });
 
     it('should throw ConflictException if active business exists', async () => {

@@ -29,7 +29,9 @@ export class AdminReportService {
 
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 50;
-    const where: any = dto.status ? { status: dto.status } : {};
+    const where: any = {};
+    if (dto.status) where.status = dto.status;
+    if (dto.type) where.type = dto.type;
 
     const jobs = await this.prisma.reportJob.findMany({
       where,

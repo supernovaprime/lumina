@@ -169,9 +169,9 @@ export class AdminService {
         _sum: { amount: true },
       }),
 
-      // Active + verified businesses
+      // Live businesses
       this.prisma.business.count({
-        where: { isActive: true, isVerified: true },
+        where: { isActive: true },
       }),
 
       // Businesses pending verification

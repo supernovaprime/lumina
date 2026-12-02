@@ -8,9 +8,30 @@ import { ConfigService } from '@nestjs/config';
 import {
   Connection,
   Model,
+  QueryFilter,
   Schema,
   createConnection,
 } from 'mongoose';
+
+const REGEX_SPECIAL_CHARS = [
+  '\\', '^', '$', '.', '|', '?', '*', '+', '(', ')', '[', ']', '{', '}',
+];
+
+function escapeRegExp(value: string): string {
+  return REGEX_SPECIAL_CHARS.reduce(
+    (escaped, char) => escaped.split(char).join(`\\${char}`),
+    value,
+  );
+}
+
+function dateBoundary(value: string, endOfDay: boolean): Date | null {
+  const normalized =
+    value.length === 10
+      ? `${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`
+      : value;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 
 export interface MongoNotificationRecord {
   notificationId: string;
@@ -90,6 +111,17 @@ export interface AdminActivityLogView {
   updatedAt: string;
 }
 
+export interface ListMongoActivityLogsInput {
+  q?: string;
+  status?: string;
+  source?: string;
+  actorId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  limit?: number;
+}
+
 const notificationSchema = new Schema<MongoNotificationRecord>(
   {
     notificationId: { type: String, required: true, unique: true, index: true },
@@ -142,6 +174,7 @@ const activityLogSchema = new Schema<MongoActivityLogRecord>(
 
 activityLogSchema.index({ createdAt: -1 });
 activityLogSchema.index({ status: 1, createdAt: -1 });
+activityLogSchema.index({ source: 1, createdAt: -1 });
 activityLogSchema.index({ actorId: 1, createdAt: -1 });
 
 @Injectable()
@@ -320,24 +353,49 @@ export class MongoService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listActivityLogs(
-    page = 1,
-    limit = 25,
+    input: ListMongoActivityLogsInput = {},
   ): Promise<{ data: AdminActivityLogView[]; total: number }> {
     if (!this.activityLogModel) return { data: [], total: 0 };
 
-    const safePage = Math.max(1, page);
-    const safeLimit = Math.max(1, Math.min(limit, 100));
+    const safePage = Math.max(1, Math.trunc(input.page ?? 1));
+    const safeLimit = Math.max(1, Math.min(Math.trunc(input.limit ?? 25), 100));
     const skip = (safePage - 1) * safeLimit;
+    const filter: QueryFilter<MongoActivityLogRecord> = {};
+    const search = input.q?.trim();
+
+    if (search) {
+      const expression = new RegExp(escapeRegExp(search), 'i');
+      filter.$or = [
+        { title: expression },
+        { detail: expression },
+        { source: expression },
+        { actorId: expression },
+      ];
+    }
+    if (input.status) {
+      filter.status = input.status as MongoActivityLogRecord['status'];
+    }
+    if (input.source) filter.source = input.source;
+    if (input.actorId) filter.actorId = input.actorId;
+
+    const fromDate = input.from ? dateBoundary(input.from, false) : null;
+    const toDate = input.to ? dateBoundary(input.to, true) : null;
+    if (fromDate || toDate) {
+      filter.createdAt = {
+        ...(fromDate ? { $gte: fromDate } : {}),
+        ...(toDate ? { $lte: toDate } : {}),
+      };
+    }
 
     const [docs, total] = await Promise.all([
       this.activityLogModel
-        .find()
+        .find(filter)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(safeLimit)
         .lean()
         .exec(),
-      this.activityLogModel.countDocuments().exec(),
+      this.activityLogModel.countDocuments(filter).exec(),
     ]);
 
     return {

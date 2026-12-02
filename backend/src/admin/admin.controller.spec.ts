@@ -17,6 +17,12 @@ describe('AdminController', () => {
   beforeEach(async () => {
     adminService = {
       getDashboardMetrics: jest.fn().mockResolvedValue({ bookingsToday: 10 }),
+      getAdminSettings: jest.fn().mockResolvedValue({
+        data: { appearance: { theme: 'system' } },
+      }),
+      updateAdminSettings: jest.fn().mockResolvedValue({
+        data: { appearance: { theme: 'dark' } },
+      }),
       listUsers: jest.fn().mockResolvedValue({ data: [], meta: { total: 0 } }),
       getUserDetail: jest.fn().mockResolvedValue({ data: { id: 'u1' } }),
       activateUser: jest.fn().mockResolvedValue({ data: { id: 'u1', isActive: true } }),
@@ -83,6 +89,21 @@ describe('AdminController', () => {
       const result = await controller.getDashboard() as any;
       expect(result.bookingsToday).toBe(10);
       expect(adminService.getDashboardMetrics).toHaveBeenCalled();
+    });
+  });
+
+  describe('settings', () => {
+    it('returns the current admin user settings', async () => {
+      const result = await controller.getSettings('admin-1') as any;
+      expect(result.data.appearance.theme).toBe('system');
+      expect(adminService.getAdminSettings).toHaveBeenCalledWith('admin-1');
+    });
+
+    it('updates the current admin user settings', async () => {
+      const dto = { appearance: { theme: 'dark' as const } };
+      const result = await controller.updateSettings('admin-1', dto) as any;
+      expect(result.data.appearance.theme).toBe('dark');
+      expect(adminService.updateAdminSettings).toHaveBeenCalledWith('admin-1', dto);
     });
   });
 

@@ -148,8 +148,7 @@ All paths below are relative to `/api/v1/admin`.
 | 12 | `PATCH` | `/users/:id` | Update a user |
 | 13 | `GET` | `/profile` | Admin own profile |
 | 14 | `PATCH` | `/profile` | Update admin own profile |
-| 15 | `POST` | `/profile/avatar` | Store admin avatar string |
-| 16 | `DELETE` | `/profile/avatar` | Remove admin avatar |
+| 15 | `POST` | `/profile/avatar` | Upload admin avatar to Cloudinary |
 | 17 | `GET` | `/businesses` | Paginated business directory |
 | 18 | `GET` | `/businesses/:id` | Business detail |
 | 19 | `PUT` | `/businesses/:id/verify` | Approve or reject verification |
@@ -164,6 +163,8 @@ All paths below are relative to `/api/v1/admin`.
 | 28 | `GET` | `/reports/jobs` | List report jobs |
 | 29 | `GET` | `/reports/:jobId` | Get report job status/download URL |
 | 30 | `GET` | `/audit` | Paginated Prisma audit log |
+| 31 | `GET` | `/settings` | Current admin user-level preferences |
+| 32 | `PATCH` | `/settings` | Update admin user-level preferences |
 
 ### Shared admin-only routes outside `AdminController`
 
@@ -200,13 +201,43 @@ Returns cached platform metrics using one raw SQL query with five scalar subquer
 
 - `bookingsToday`: bookings created today.
 - `revenueMTD`: sum of `COMPLETED` payment amounts from the start of the month through the end of the current day.
-- `activeBusinesses`: businesses where `isActive = true AND isVerified = true`.
+- `activeBusinesses`: businesses where `isActive = true`.
 - `pendingVerifications`: businesses with `verificationStatus = 'PENDING'`.
 - `totalUsers`: users with `isActive = true`.
 
 **Caching:** Redis/in-memory key from `CacheService.dashboardKey()`, TTL 60 seconds.
 
 **Frontend:** already wired in `AdminOverview` through `getAdminDashboard()`.
+
+### `GET /settings`
+
+**Service:** `AdminService.getAdminSettings(adminId)`
+
+Returns the authenticated admin's user-level preferences from `User.settings`, merged with defaults.
+
+### `PATCH /settings`
+
+**Service:** `AdminService.updateAdminSettings(adminId, dto)`
+
+Partially updates the authenticated admin's preferences and records an `ADMIN_SETTINGS_UPDATED` audit entry.
+
+**Response data:**
+
+```ts
+{
+  appearance: { theme: "system" | "light" | "dark"; density: "comfortable" | "compact" };
+  dashboard: { defaultRange: "7 days" | "30 days" | "90 days"; pageSize: number };
+  localization: {
+    timezone: string;
+    dateFormat: "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
+    currency: "GHC" | "USD";
+  };
+  notifications: { email: boolean; sms: boolean; inApp: boolean };
+  privacy: { showProfileToCustomers: boolean; showProfileToBusinesses: boolean };
+}
+```
+
+**Frontend:** used by the Profile → Settings tab.
 
 ---
 
@@ -561,31 +592,20 @@ Reads unread notifications from MongoDB collection `notifications` for the authe
 
 ### `POST /profile/avatar`
 
-**Controller body:** `body: any`.
+**Request:** `multipart/form-data` with field `avatar` as an image file.
 
-**Service:** `AdminService.uploadAdminAvatar(adminId, body)`
+**Service:** `AdminService.uploadAdminAvatar(adminId, file)`
 
 **Behavior:**
 
-- Stores `body.avatar` directly in `User.avatar`.
+- Accepts JPG, PNG, WEBP, or GIF images up to 5 MB.
+- Uploads the image through `CloudinaryService` using the `lumina/admin-avatars` folder.
+- Stores the returned Cloudinary secure URL in `User.avatar`.
 - Writes audit action `ADMIN_AVATAR_UPLOADED`.
 
-**Known gap:** no DTO validation and no R2 upload despite `R2Module` being imported in `AdminModule`.
+**Configuration:** set `CLOUDINARY_URL`, or `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the backend environment.
 
-**Frontend:** not wired. The current API client declares `uploadAdminAvatar(file: File)` using `FormData`, which does not match the backend contract.
-
----
-
-### `DELETE /profile/avatar`
-
-**Service:** `AdminService.deleteAdminAvatar(adminId)`
-
-**Behavior:**
-
-- Sets `User.avatar: null`.
-- Writes audit action `ADMIN_AVATAR_DELETED`.
-
-**Frontend:** not wired.
+**Frontend:** wired in the Profile → My profile tab through `uploadAdminAvatar(file)`.
 
 ---
 
@@ -1098,7 +1118,7 @@ Currently used only for report CSV uploads, not avatar uploads.
 | `GET /admin/reports/:jobId` | Poll job and expose download URL |
 | `POST /admin/activity` | Manual activity log form |
 | `GET /admin/profile` | Hydrate settings from backend profile |
-| `POST /admin/profile/avatar` / `DELETE` | Avatar string editor matching backend contract |
+| `POST /admin/profile/avatar` | Cloudinary avatar upload with image picker |
 | `POST /payments/:id/refund` | Refund action on booking detail |
 | `DELETE /reviews/:id` | Permanent delete action for reviews |
 

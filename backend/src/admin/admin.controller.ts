@@ -1,6 +1,7 @@
 import {
-  Controller, Get, Post, Put, Delete, Patch, Param, Query, Body, UseGuards, ParseUUIDPipe,
+  BadRequestException, Controller, Get, Post, Put, Delete, Patch, Param, Query, Body, UseGuards, ParseUUIDPipe, UseInterceptors, UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../libs/common/guards/jwt-auth.guard';
 import { RolesGuard } from '../libs/common/guards/roles.guard';
 import { Roles } from '../libs/common/decorators/roles.decorator';
@@ -15,6 +16,7 @@ import { DeactivateUserDto } from './dto/deactivate-user.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
+import { UpdateAdminSettingsDto } from './dto/update-admin-settings.dto';
 import { ListBusinessesDto } from './dto/list-businesses.dto';
 import { VerifyBusinessDto } from './dto/verify-business.dto';
 import { DeactivateBusinessDto } from './dto/deactivate-business.dto';
@@ -26,6 +28,7 @@ import { GenerateReportDto } from './dto/generate-report.dto';
 import { ListReportJobsDto } from './dto/list-report-jobs.dto';
 import { AuditLogDto } from './dto/audit-log.dto';
 import { CreateActivityLogDto } from './dto/create-activity-log.dto';
+import { ListActivityLogsDto } from './dto/list-activity-logs.dto';
 import { ListAdminPaymentsDto } from './dto/list-admin-payments.dto';
 
 @Controller('admin')
@@ -45,6 +48,19 @@ export class AdminController {
   @Get('dashboard')
   async getDashboard() {
     return this.adminService.getDashboardMetrics();
+  }
+
+  @Get('settings')
+  async getSettings(@CurrentUser('id') adminId: string) {
+    return this.adminService.getAdminSettings(adminId);
+  }
+
+  @Patch('settings')
+  async updateSettings(
+    @CurrentUser('id') adminId: string,
+    @Body() body: UpdateAdminSettingsDto,
+  ) {
+    return this.adminService.updateAdminSettings(adminId, body);
   }
 
   // ─── Notifications ──────────────────────────────────────────
@@ -70,17 +86,8 @@ export class AdminController {
   // ─── Activity ledger ────────────────────────────────────────
 
   @Get('activity')
-  async listActivity(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-  ) {
-    const parsedPage = Number(page);
-    const parsedLimit = Number(limit);
-
-    return this.adminService.listActivityLogs(
-      Number.isFinite(parsedPage) ? parsedPage : 1,
-      Number.isFinite(parsedLimit) ? parsedLimit : 25,
-    );
+  async listActivity(@Query() query: ListActivityLogsDto) {
+    return this.adminService.listActivityLogs(query);
   }
 
   @Post('activity')
@@ -161,16 +168,22 @@ export class AdminController {
   }
 
   @Post('profile/avatar')
+  @UseInterceptors(FileInterceptor('avatar', {
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (_request, file, callback) => {
+      const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+      if (!allowed.includes(file.mimetype)) {
+        callback(new BadRequestException('Only JPG, PNG, WEBP, or GIF images are allowed'), false);
+        return;
+      }
+      callback(null, true);
+    },
+  }))
   async uploadAvatar(
-    @Body() body: any,
+    @UploadedFile() file: Express.Multer.File,
     @CurrentUser('id') adminId: string,
   ) {
-    return this.adminService.uploadAdminAvatar(adminId, body);
-  }
-
-  @Delete('profile/avatar')
-  async deleteAvatar(@CurrentUser('id') adminId: string) {
-    return this.adminService.deleteAdminAvatar(adminId);
+    return this.adminService.uploadAdminAvatar(adminId, file);
   }
 
   // ─── Business Management ────────────────────────────────────

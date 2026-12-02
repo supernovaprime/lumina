@@ -51,6 +51,20 @@ describe('NotificationService', () => {
       expect(result).toBe('');
     });
 
+    it('marks IN_APP notifications as sent without sending email', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user1', email: 'test@test.com' });
+      prisma.notification.create.mockResolvedValue({ id: 'n5' });
+      prisma.notification.update.mockResolvedValue({});
+
+      const result = await service.enqueue('business-approved', 'user1', { businessName: 'Test' }, 'IN_APP');
+      expect(result).toBe('n5');
+      expect(email.send).not.toHaveBeenCalled();
+      expect(prisma.notification.update).toHaveBeenCalledWith({
+        where: { id: 'n5' },
+        data: { status: 'SENT', sentAt: expect.any(Date) },
+      });
+    });
+
     it('marks FAILED on email error', async () => {
       prisma.user.findUnique.mockResolvedValue({ id: 'user1', email: 'test@test.com' });
       prisma.notification.create.mockResolvedValue({ id: 'n1' });
@@ -141,13 +155,14 @@ describe('NotificationService', () => {
       const types = [
         'booking-created', 'payment-succeeded', 'booking-confirmed',
         'booking-cancelled', 'reminder-24h', 'reminder-2h',
-        'review-request', 'business-approved', 'refund-processed',
+        'review-request', 'business-approved', 'business-rejected',
+        'admin-business-approved', 'admin-business-rejected', 'refund-processed',
       ] as const;
 
       for (const type of types) {
         await service.enqueue(type, 'user1', { businessName: 'Test', serviceName: 'Wash' });
       }
-      expect(email.send).toHaveBeenCalledTimes(9);
+      expect(email.send).toHaveBeenCalledTimes(12);
     });
   });
 });

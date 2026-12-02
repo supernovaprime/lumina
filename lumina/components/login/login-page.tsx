@@ -107,6 +107,13 @@ export default function LoginPage() {
     } catch (error) {
       toast.dismiss(loadingToast)
       stopLoading()
+      if (
+        error instanceof ApiError
+        && (error.code === "ACCOUNT_DEACTIVATED" || (error.status === 403 && /deactivat/i.test(error.message)))
+      ) {
+        navigate(`/access-denied?email=${encodeURIComponent(trimmedEmail)}`)
+        return
+      }
       const message = error instanceof ApiError
         ? error.message
         : "Something went wrong while signing you in. Please try again."

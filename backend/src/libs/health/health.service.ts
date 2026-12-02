@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { MongoService } from '../mongo/mongo.service';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
 export type ServiceStatus = 'healthy' | 'degraded' | 'down' | 'not_configured';
 
@@ -28,6 +29,7 @@ export class HealthService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly mongo: MongoService,
+    private readonly cloudinary: CloudinaryService,
     private readonly config: ConfigService,
   ) {}
 
@@ -40,6 +42,7 @@ export class HealthService {
       this.checkMNotify(),
       this.checkStripe(),
       this.checkSupabaseStorage(),
+      this.checkCloudinary(),
       this.checkSentry(),
       this.checkGeocoding(),
       this.checkJwt(),
@@ -213,6 +216,34 @@ export class HealthService {
       status: 'healthy',
       message: `Configured (bucket: ${bucket || 'default'})`,
     };
+  }
+
+  async checkCloudinary(): Promise<ServiceHealth> {
+    if (!this.cloudinary.isConfigured) {
+      return {
+        name: 'Cloudinary',
+        status: 'not_configured',
+        message: 'CLOUDINARY_URL or CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET missing',
+      };
+    }
+
+    const start = Date.now();
+    try {
+      await this.cloudinary.ping();
+      return {
+        name: 'Cloudinary',
+        status: 'healthy',
+        message: 'Connected',
+        latencyMs: Date.now() - start,
+      };
+    } catch (err: any) {
+      return {
+        name: 'Cloudinary',
+        status: 'down',
+        message: err?.message || 'Connection failed',
+        latencyMs: Date.now() - start,
+      };
+    }
   }
 
   checkSentry(): ServiceHealth {

@@ -1,4 +1,4 @@
-import { getAccessToken } from "@/lib/auth"
+import { clearSession, getAccessToken } from "@/lib/auth"
 
 export type UserRole = "CUSTOMER" | "BUSINESS" | "ADMIN"
 
@@ -88,12 +88,13 @@ export async function request<T>(path: string, init?: ApiRequestOptions): Promis
   let response: Response
   const { skipAuth, ...fetchInit } = init ?? {}
   const accessToken = skipAuth ? null : getAccessToken()
+  const isFormData = typeof FormData !== "undefined" && fetchInit.body instanceof FormData
 
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...fetchInit,
       headers: {
-        "Content-Type": "application/json",
+        ...(isFormData ? {} : { "Content-Type": "application/json" }),
         Accept: "application/json",
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(fetchInit.headers ?? {}),
@@ -118,6 +119,7 @@ export async function request<T>(path: string, init?: ApiRequestOptions): Promis
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !skipAuth) clearSession()
     const parsed = readMessage(payload as ApiErrorResponse | undefined, response.status)
     throw new ApiError(parsed.message, {
       status: response.status,

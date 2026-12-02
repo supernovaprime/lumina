@@ -33,14 +33,15 @@ export class NotificationController {
     const p = page ? parseInt(page) : 1;
     const l = limit ? parseInt(limit) : 20;
 
+    const userId = this.currentUserId(user);
     const [notifications, total] = await Promise.all([
       this.prisma.notification.findMany({
-        where: { userId: user.userId },
+        where: { userId },
         orderBy: { createdAt: 'desc' },
         skip: (p - 1) * l,
         take: l,
       }),
-      this.prisma.notification.count({ where: { userId: user.userId } }),
+      this.prisma.notification.count({ where: { userId } }),
     ]);
 
     return {
@@ -54,8 +55,9 @@ export class NotificationController {
     @CurrentUser() user: any,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
+    const userId = this.currentUserId(user);
     const notification = await this.prisma.notification.findUnique({ where: { id } });
-    if (!notification || notification.userId !== user.userId) {
+    if (!notification || notification.userId !== userId) {
       return { message: 'Notification not found' };
     }
 
@@ -63,20 +65,25 @@ export class NotificationController {
       where: { id },
       data: { status: 'READ' },
     });
-    await this.syncMongo(() => this.mongo!.markNotificationRead(user.userId, id));
+    await this.syncMongo(() => this.mongo!.markNotificationRead(userId, id));
 
     return { message: 'Notification marked as read' };
   }
 
   @Patch('read-all')
   async markAllAsRead(@CurrentUser() user: any) {
+    const userId = this.currentUserId(user);
     await this.prisma.notification.updateMany({
-      where: { userId: user.userId, status: { not: 'READ' } },
+      where: { userId, status: { not: 'READ' } },
       data: { status: 'READ' },
     });
-    await this.syncMongo(() => this.mongo!.markAllNotificationsRead(user.userId));
+    await this.syncMongo(() => this.mongo!.markAllNotificationsRead(userId));
 
     return { message: 'All notifications marked as read' };
+  }
+
+  private currentUserId(user: any): string {
+    return user?.id ?? user?.userId ?? '';
   }
 
   private async syncMongo(action: () => Promise<unknown>): Promise<void> {

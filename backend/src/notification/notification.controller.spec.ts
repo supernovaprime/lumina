@@ -36,7 +36,7 @@ describe('NotificationController', () => {
       ]);
       prisma.notification.count.mockResolvedValue(1);
 
-      const result = await controller.list({ userId: 'user1' });
+      const result = await controller.list({ id: 'user1' });
       expect(result.data).toHaveLength(1);
       expect(result.meta.total).toBe(1);
     });
@@ -45,7 +45,7 @@ describe('NotificationController', () => {
       prisma.notification.findMany.mockResolvedValue([]);
       prisma.notification.count.mockResolvedValue(0);
 
-      const result = await controller.list({ userId: 'user1' });
+      const result = await controller.list({ id: 'user1' });
       expect(result.data).toHaveLength(0);
     });
   });
@@ -57,7 +57,7 @@ describe('NotificationController', () => {
       });
       prisma.notification.update.mockResolvedValue({});
 
-      const result = await controller.markAsRead({ userId: 'user1' }, 'n1');
+      const result = await controller.markAsRead({ id: 'user1' }, 'n1');
       expect(result.message).toBe('Notification marked as read');
       expect(prisma.notification.update).toHaveBeenCalledWith({
         where: { id: 'n1' },
@@ -68,7 +68,7 @@ describe('NotificationController', () => {
     it('returns message for not found notification', async () => {
       prisma.notification.findUnique.mockResolvedValue(null);
 
-      const result = await controller.markAsRead({ userId: 'user1' }, 'n999');
+      const result = await controller.markAsRead({ id: 'user1' }, 'n999');
       expect(result.message).toBe('Notification not found');
     });
 
@@ -77,7 +77,7 @@ describe('NotificationController', () => {
         id: 'n1', userId: 'other-user', status: 'SENT',
       });
 
-      const result = await controller.markAsRead({ userId: 'user1' }, 'n1');
+      const result = await controller.markAsRead({ id: 'user1' }, 'n1');
       expect(result.message).toBe('Notification not found');
     });
   });
@@ -86,7 +86,7 @@ describe('NotificationController', () => {
     it('marks all notifications as read', async () => {
       prisma.notification.updateMany.mockResolvedValue({ count: 5 });
 
-      const result = await controller.markAllAsRead({ userId: 'user1' });
+      const result = await controller.markAllAsRead({ id: 'user1' });
       expect(result.message).toBe('All notifications marked as read');
       expect(prisma.notification.updateMany).toHaveBeenCalledWith({
         where: { userId: 'user1', status: { not: 'READ' } },

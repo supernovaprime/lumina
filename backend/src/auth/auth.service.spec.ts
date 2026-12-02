@@ -7,7 +7,7 @@ import { TokenService } from '../libs/tokens/token.service';
 import { RateLimitService } from '../libs/rate-limit/rate-limit.service';
 import { NotificationService } from '../notification/notification.service';
 import { CacheService } from '../libs/cache/cache.service';
-import { ConflictException, UnauthorizedException, BadRequestException, NotFoundException, HttpException, HttpStatus } from '@nestjs/common';
+import { ConflictException, UnauthorizedException, ForbiddenException, BadRequestException, NotFoundException, HttpException, HttpStatus } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 
 jest.mock('bcryptjs');
@@ -184,6 +184,24 @@ describe('AuthService', () => {
       prisma.user.findUnique.mockResolvedValue(null);
 
       await expect(service.login(loginDto)).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('should reject deactivated accounts with ACCOUNT_DEACTIVATED', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        isActive: false,
+        passwordHash: 'hashed-password',
+      });
+
+      try {
+        await service.login(loginDto);
+        fail('Expected ForbiddenException');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(ForbiddenException);
+        expect(err.getStatus()).toBe(HttpStatus.FORBIDDEN);
+        expect(err.getResponse()).toEqual(expect.objectContaining({ error: 'ACCOUNT_DEACTIVATED' }));
+      }
+      expect(bcrypt.compare).not.toHaveBeenCalled();
     });
 
     it('should throw UnauthorizedException if password is wrong', async () => {

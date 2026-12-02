@@ -45,6 +45,8 @@ export class BusinessService {
       },
     });
 
+    await this.cache.del(CacheService.dashboardKey());
+
     return business;
   }
 

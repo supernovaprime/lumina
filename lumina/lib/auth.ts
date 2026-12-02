@@ -9,6 +9,19 @@ export type AuthSession = {
 
 const SESSION_KEY = "lumina.session"
 
+function isAccessTokenExpired(token: string): boolean {
+  const parts = token.split(".")
+  if (parts.length !== 3) return false
+
+  try {
+    const payload = parts[1].replaceAll("-", "+").replaceAll("_", "/")
+    const decoded = JSON.parse(window.atob(payload)) as { exp?: unknown }
+    return typeof decoded.exp === "number" && decoded.exp * 1000 <= Date.now()
+  } catch {
+    return false
+  }
+}
+
 function storageFor(remember: boolean): Storage | null {
   if (typeof window === "undefined") return null
   return remember ? window.localStorage : window.sessionStorage
@@ -36,6 +49,11 @@ export function getSession(): AuthSession | null {
 
       const parsed = JSON.parse(raw) as AuthSession
       if (!parsed?.accessToken || !parsed.user) continue
+
+      if (isAccessTokenExpired(parsed.accessToken)) {
+        storage.removeItem(SESSION_KEY)
+        continue
+      }
 
       return parsed
     } catch {

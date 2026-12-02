@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
   ConflictException,
   Optional,
@@ -9,23 +11,118 @@ import { CacheService } from '../libs/cache/cache.service';
 import { AuditService } from '../libs/audit/audit.service';
 import { EmailService } from '../libs/email/email.service';
 import { MongoService } from '../libs/mongo/mongo.service';
+import { NotificationService, NotificationType } from '../notification/notification.service';
 import { ListUsersDto } from './dto/list-users.dto';
+import { UpdateAdminSettingsDto } from './dto/update-admin-settings.dto';
+import { CloudinaryService } from '../libs/cloudinary/cloudinary.service';
 import { ListBusinessesDto } from './dto/list-businesses.dto';
 import { VerifyBusinessDto } from './dto/verify-business.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { CreateActivityLogDto } from './dto/create-activity-log.dto';
+import { ListActivityLogsDto } from './dto/list-activity-logs.dto';
 import * as bcrypt from 'bcrypt';
+
+export type AdminSettings = {
+  appearance: {
+    theme: 'system' | 'light' | 'dark';
+    density: 'comfortable' | 'compact';
+  };
+  dashboard: {
+    defaultRange: '7 days' | '30 days' | '90 days';
+    pageSize: number;
+  };
+  localization: {
+    timezone: string;
+    dateFormat: 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD';
+    currency: 'GHC' | 'USD';
+  };
+  notifications: {
+    email: boolean;
+    sms: boolean;
+    inApp: boolean;
+  };
+  privacy: {
+    showProfileToCustomers: boolean;
+    showProfileToBusinesses: boolean;
+  };
+};
+
+const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
+  appearance: { theme: 'system', density: 'comfortable' },
+  dashboard: { defaultRange: '30 days', pageSize: 20 },
+  localization: { timezone: 'Africa/Accra', dateFormat: 'DD/MM/YYYY', currency: 'GHC' },
+  notifications: { email: true, sms: true, inApp: true },
+  privacy: { showProfileToCustomers: false, showProfileToBusinesses: true },
+};
 
 @Injectable()
 export class AdminService {
+  private readonly logger = new Logger(AdminService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly audit: AuditService,
     private readonly email: EmailService,
+    @Optional() private readonly notifications?: NotificationService,
     @Optional() private readonly mongo?: MongoService,
+    @Optional() private readonly cloudinary?: CloudinaryService,
   ) {}
+
+  private normalizeSettings(value: unknown): AdminSettings {
+    const stored = value && typeof value === 'object' ? value as Partial<AdminSettings> : {};
+    return {
+      appearance: { ...DEFAULT_ADMIN_SETTINGS.appearance, ...(stored.appearance ?? {}) },
+      dashboard: { ...DEFAULT_ADMIN_SETTINGS.dashboard, ...(stored.dashboard ?? {}) },
+      localization: { ...DEFAULT_ADMIN_SETTINGS.localization, ...(stored.localization ?? {}) },
+      notifications: { ...DEFAULT_ADMIN_SETTINGS.notifications, ...(stored.notifications ?? {}) },
+      privacy: { ...DEFAULT_ADMIN_SETTINGS.privacy, ...(stored.privacy ?? {}) },
+    };
+  }
+
+  async getAdminSettings(adminId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: { settings: true },
+    });
+    if (!user) throw new NotFoundException('Admin not found');
+
+    return { data: this.normalizeSettings(user.settings) };
+  }
+
+  async updateAdminSettings(adminId: string, dto: UpdateAdminSettingsDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: adminId },
+      select: { settings: true },
+    });
+    if (!user) throw new NotFoundException('Admin not found');
+
+    const current = this.normalizeSettings(user.settings);
+    const settings: AdminSettings = {
+      appearance: { ...current.appearance, ...(dto.appearance ?? {}) },
+      dashboard: { ...current.dashboard, ...(dto.dashboard ?? {}) },
+      localization: { ...current.localization, ...(dto.localization ?? {}) },
+      notifications: { ...current.notifications, ...(dto.notifications ?? {}) },
+      privacy: { ...current.privacy, ...(dto.privacy ?? {}) },
+    };
+
+    await this.prisma.user.update({
+      where: { id: adminId },
+      data: { settings },
+      select: { id: true },
+    });
+
+    await this.audit.write({
+      actorId: adminId,
+      action: 'ADMIN_SETTINGS_UPDATED',
+      entityType: 'USER',
+      entityId: adminId,
+      metadata: { sections: Object.keys(dto) },
+    });
+
+    return { data: settings };
+  }
 
   // ─── Dashboard ──────────────────────────────────────────────
 
@@ -60,7 +157,7 @@ export class AdminService {
             AND "createdAt" <= ${endOfDay(now)}) AS "revenueMTD",
         (SELECT COUNT(*)::int
            FROM "Business"
-          WHERE "isActive" = true AND "isVerified" = true) AS "activeBusinesses",
+          WHERE "isActive" = true) AS "activeBusinesses",
         (SELECT COUNT(*)::int
            FROM "Business"
           WHERE "verificationStatus" = 'PENDING') AS "pendingVerifications",
@@ -421,6 +518,20 @@ export class AdminService {
     await this.invalidateUserCaches(user.id);
     await this.cache.invalidate('admin:users:*');
 
+    const roleLabel =
+      dto.role === 'BUSINESS' ? 'Business' : dto.role === 'ADMIN' ? 'Admin' : 'Customer';
+    await this.syncMongo(
+      () =>
+        this.mongo!.writeActivityLog({
+          actorId: adminId,
+          title: `${roleLabel} account created`,
+          detail: `${dto.email} was added to Lumina by an administrator.`,
+          status: 'success',
+          source: 'accounts',
+        }),
+      undefined,
+    );
+
     return { data: { ...user, message: 'User created successfully' } };
   }
 
@@ -610,62 +721,31 @@ export class AdminService {
     return { data: { id: updated.id, email: updated.email, name: updatedName, avatarUrl: updated.avatar } };
   }
 
-  async uploadAdminAvatar(adminId: string, body: { avatar: string }) {
+  async uploadAdminAvatar(adminId: string, file: Express.Multer.File) {
     const user = await this.prisma.user.findUnique({
       where: { id: adminId },
       select: { id: true },
     });
     if (!user) throw new NotFoundException('Admin not found');
+    if (!this.cloudinary) throw new BadRequestException('Cloudinary is not configured');
 
-    const avatarUrl = body.avatar;
+    const upload = await this.cloudinary.uploadImage(file, 'lumina/admin-avatars');
 
     const updated = await this.prisma.user.update({
       where: { id: adminId },
-      data: { avatar: avatarUrl },
-      select: { id: true, email: true, avatar: true, customer: { select: { firstName: true, lastName: true } }, business: { select: { name: true } } },
+      data: { avatar: upload.url },
+      select: { id: true, avatar: true },
     });
-
-    const updatedName = updated.customer
-      ? `${updated.customer.firstName} ${updated.customer.lastName}`
-      : updated.business?.name ?? null;
 
     await this.audit.write({
       actorId: adminId,
       action: 'ADMIN_AVATAR_UPLOADED',
       entityType: 'USER',
       entityId: adminId,
-      metadata: {},
+      metadata: { publicId: upload.publicId },
     });
 
     return { data: { avatarUrl: updated.avatar } };
-  }
-
-  async deleteAdminAvatar(adminId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: adminId },
-      select: { id: true },
-    });
-    if (!user) throw new NotFoundException('Admin not found');
-
-    const updated = await this.prisma.user.update({
-      where: { id: adminId },
-      data: { avatar: null },
-      select: { id: true, email: true, avatar: true, customer: { select: { firstName: true, lastName: true } }, business: { select: { name: true } } },
-    });
-
-    const updatedName = updated.customer
-      ? `${updated.customer.firstName} ${updated.customer.lastName}`
-      : updated.business?.name ?? null;
-
-    await this.audit.write({
-      actorId: adminId,
-      action: 'ADMIN_AVATAR_DELETED',
-      entityType: 'USER',
-      entityId: adminId,
-      metadata: {},
-    });
-
-    return { data: { avatarUrl: null } };
   }
 
   private async hashPassword(password: string): Promise<string> {
@@ -764,6 +844,7 @@ export class AdminService {
         id: true,
         name: true,
         email: true,
+        ownerId: true,
         verificationStatus: true,
       },
     });
@@ -780,6 +861,7 @@ export class AdminService {
 
     if (dto.action === 'APPROVE') {
       updateData.isVerified = true;
+      updateData.isActive = true;
     } else {
       updateData.rejectionReason = dto.reason;
     }
@@ -806,6 +888,37 @@ export class AdminService {
       subject: `Business ${dto.action === 'APPROVE' ? 'Approved' : 'Rejected'}`,
       html: `<p>Your business "${business.name}" has been ${dto.action === 'APPROVE' ? 'approved' : 'rejected'}.${dto.reason ? ` Reason: ${dto.reason}` : ''}</p>`,
     });
+
+    const approved = dto.action === 'APPROVE';
+    const notificationData = {
+      businessName: business.name,
+      reason: dto.reason,
+      action: dto.action,
+      reviewedBy: adminId,
+    };
+
+    await this.notifySafely(
+      approved ? 'business-approved' : 'business-rejected',
+      business.ownerId,
+      notificationData,
+    );
+    await this.notifySafely(
+      approved ? 'admin-business-approved' : 'admin-business-rejected',
+      adminId,
+      notificationData,
+    );
+
+    await this.syncMongo(
+      () =>
+        this.mongo!.writeActivityLog({
+          actorId: adminId,
+          title: approved ? 'Business approved' : 'Business rejected',
+          detail: `${business.name} was ${approved ? 'approved' : 'rejected'}.`,
+          status: approved ? 'success' : 'warning',
+          source: 'businesses',
+        }),
+      undefined,
+    );
 
     return { data: { id, verificationStatus: updateData.verificationStatus } };
   }
@@ -936,23 +1049,38 @@ export class AdminService {
     return { message: 'Activity logged' };
   }
 
-  async listActivityLogs(page = 1, limit = 25) {
-    const p = Math.max(1, page);
-    const l = Math.max(1, Math.min(limit, 100));
+  async listActivityLogs(query: ListActivityLogsDto = {}) {
+    const page = Math.max(1, Math.trunc(query.page ?? 1));
+    const limit = Math.max(1, Math.min(Math.trunc(query.limit ?? 25), 100));
     const result = await this.syncMongo(
-      () => this.mongo!.listActivityLogs(p, l),
+      () => this.mongo!.listActivityLogs({ ...query, page, limit }),
       { data: [], total: 0 },
     );
 
     return {
       data: result.data,
       meta: {
-        page: p,
-        limit: l,
+        page,
+        limit,
         total: result.total,
-        totalPages: Math.ceil(result.total / l),
+        totalPages: Math.ceil(result.total / limit),
       },
     };
+  }
+
+  private async notifySafely(
+    type: NotificationType,
+    userId: string | undefined,
+    data: Record<string, any>,
+  ): Promise<void> {
+    if (!this.notifications || !userId) return;
+
+    try {
+      await this.notifications.enqueue(type, userId, data, 'IN_APP');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      this.logger.warn(`Failed to enqueue ${type} notification: ${message}`);
+    }
   }
 
   private async syncMongo<T>(action: () => Promise<T>, fallback: T): Promise<T> {

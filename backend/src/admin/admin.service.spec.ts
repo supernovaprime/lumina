@@ -1,9 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { CloudinaryService } from '../libs/cloudinary/cloudinary.service';
 import { AdminService } from './admin.service';
 import { PrismaService } from '../libs/prisma/prisma.service';
 import { CacheService } from '../libs/cache/cache.service';
 import { AuditService } from '../libs/audit/audit.service';
 import { EmailService } from '../libs/email/email.service';
+import { MongoService } from '../libs/mongo/mongo.service';
+import { NotificationService } from '../notification/notification.service';
 import { NotFoundException, ConflictException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 
@@ -15,6 +18,9 @@ describe('AdminService', () => {
   let cache: any;
   let audit: any;
   let email: any;
+  let notifications: any;
+  let mongo: any;
+  let cloudinary: any;
 
   beforeEach(async () => {
     prisma = {
@@ -74,6 +80,21 @@ describe('AdminService', () => {
       send: jest.fn().mockResolvedValue(undefined),
     };
 
+    notifications = {
+      enqueue: jest.fn().mockResolvedValue('notification1'),
+    };
+
+    mongo = {
+      writeActivityLog: jest.fn().mockResolvedValue(undefined),
+    };
+
+    cloudinary = {
+      uploadImage: jest.fn().mockResolvedValue({
+        url: 'https://res.cloudinary.com/lumina/image/upload/v1/lumina/admin-avatars/admin.png',
+        publicId: 'lumina/admin-avatars/admin',
+      }),
+    };
+
     (bcrypt.hash as jest.Mock).mockResolvedValue('hashedPassword123');
 
     const module: TestingModule = await Test.createTestingModule({
@@ -83,6 +104,9 @@ describe('AdminService', () => {
         { provide: CacheService, useValue: cache },
         { provide: AuditService, useValue: audit },
         { provide: EmailService, useValue: email },
+        { provide: NotificationService, useValue: notifications },
+        { provide: MongoService, useValue: mongo },
+        { provide: CloudinaryService, useValue: cloudinary },
       ],
     }).compile();
 
@@ -90,6 +114,72 @@ describe('AdminService', () => {
   });
 
   afterEach(() => jest.clearAllMocks());
+
+  describe('getAdminSettings', () => {
+    it('returns default user-level settings when none are stored', async () => {
+      prisma.user.findUnique.mockResolvedValue({ settings: null });
+
+      const result = await service.getAdminSettings('admin-1');
+
+      expect(result.data.appearance.theme).toBe('system');
+      expect(result.data.dashboard.defaultRange).toBe('30 days');
+      expect(result.data.notifications.inApp).toBe(true);
+    });
+
+    it('returns stored user-level settings merged with defaults', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        settings: { appearance: { theme: 'dark' }, notifications: { sms: false } },
+      });
+
+      const result = await service.getAdminSettings('admin-1');
+
+      expect(result.data.appearance).toEqual({ theme: 'dark', density: 'comfortable' });
+      expect(result.data.notifications).toEqual({ email: true, sms: false, inApp: true });
+    });
+  });
+
+  describe('updateAdminSettings', () => {
+    it('merges updates and records an audit entry', async () => {
+      prisma.user.findUnique.mockResolvedValue({ settings: { localization: { currency: 'GHC' } } });
+      prisma.user.update.mockResolvedValue({ id: 'admin-1' });
+
+      const result = await service.updateAdminSettings('admin-1', {
+        appearance: { theme: 'dark' },
+        dashboard: { pageSize: 50 },
+      });
+
+      expect(result.data.appearance.theme).toBe('dark');
+      expect(result.data.dashboard.pageSize).toBe(50);
+      expect(result.data.localization.currency).toBe('GHC');
+      expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'admin-1' },
+      }));
+      expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'ADMIN_SETTINGS_UPDATED',
+      }));
+    });
+  });
+
+  describe('uploadAdminAvatar', () => {
+    it('stores the Cloudinary secure URL on the admin account', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'admin-1' });
+      prisma.user.update.mockResolvedValue({
+        id: 'admin-1',
+        avatar: 'https://res.cloudinary.com/lumina/image/upload/v1/lumina/admin-avatars/admin.png',
+      });
+
+      const result = await service.uploadAdminAvatar('admin-1', { buffer: Buffer.from('image') } as any);
+
+      expect(cloudinary.uploadImage).toHaveBeenCalledWith(
+        expect.objectContaining({ buffer: expect.any(Buffer) }),
+        'lumina/admin-avatars',
+      );
+      expect(result.data.avatarUrl).toContain('res.cloudinary.com');
+      expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'ADMIN_AVATAR_UPLOADED',
+      }));
+    });
+  });
 
   describe('getDashboardMetrics', () => {
     it('returns cached metrics if available', async () => {
@@ -318,6 +408,7 @@ describe('AdminService', () => {
         verificationStatus: 'PENDING',
         email: 'b@test.com',
         name: 'Wash',
+        ownerId: 'owner1',
       });
       prisma.business.update.mockResolvedValue({});
 
@@ -327,9 +418,26 @@ describe('AdminService', () => {
         'admin1',
       );
       expect(result.data.verificationStatus).toBe('APPROVED');
+      expect(prisma.business.update).toHaveBeenCalledWith({
+        where: { id: 'b1' },
+        data: expect.objectContaining({ isVerified: true, isActive: true }),
+      });
       expect(audit.write).toHaveBeenCalled();
       expect(cache.invalidate).toHaveBeenCalled();
       expect(email.send).toHaveBeenCalled();
+      expect(notifications.enqueue).toHaveBeenCalledWith(
+        'business-approved',
+        'owner1',
+        expect.objectContaining({ businessName: 'Wash', action: 'APPROVE' }),
+        'IN_APP',
+      );
+      expect(notifications.enqueue).toHaveBeenCalledWith(
+        'admin-business-approved',
+        'admin1',
+        expect.objectContaining({ businessName: 'Wash', action: 'APPROVE' }),
+        'IN_APP',
+      );
+      expect(mongo.writeActivityLog).toHaveBeenCalled();
     });
 
     it('rejects business with reason', async () => {
@@ -338,6 +446,7 @@ describe('AdminService', () => {
         verificationStatus: 'PENDING',
         email: 'b@test.com',
         name: 'Wash',
+        ownerId: 'owner1',
       });
       prisma.business.update.mockResolvedValue({});
 
@@ -347,6 +456,18 @@ describe('AdminService', () => {
         'admin1',
       );
       expect(result.data.verificationStatus).toBe('REJECTED');
+      expect(notifications.enqueue).toHaveBeenCalledWith(
+        'business-rejected',
+        'owner1',
+        expect.objectContaining({ businessName: 'Wash', reason: 'Incomplete docs' }),
+        'IN_APP',
+      );
+      expect(notifications.enqueue).toHaveBeenCalledWith(
+        'admin-business-rejected',
+        'admin1',
+        expect.objectContaining({ businessName: 'Wash', reason: 'Incomplete docs' }),
+        'IN_APP',
+      );
     });
 
     it('throws if not pending', async () => {
@@ -468,6 +589,14 @@ describe('AdminService', () => {
         })
       );
       expect(prisma.customer.create).not.toHaveBeenCalled();
+      expect(mongo.writeActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: 'admin1',
+          title: 'Business account created',
+          status: 'success',
+          source: 'accounts',
+        }),
+      );
     });
 
     it('throws ConflictException if email exists', async () => {
@@ -697,7 +826,7 @@ describe('AdminService', () => {
       prisma.auditLog.create.mockResolvedValue({});
       prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
 
-      const result = await service.updateUser(
+      await service.updateUser(
         'u5',
         {
           phone: '+233500000000',

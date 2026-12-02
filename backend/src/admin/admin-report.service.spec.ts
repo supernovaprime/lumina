@@ -92,6 +92,17 @@ describe('AdminReportService', () => {
       );
     });
 
+    it('should apply a type filter', async () => {
+      prisma.reportJob.findMany.mockResolvedValue([]);
+      prisma.reportJob.count.mockResolvedValue(0);
+
+      await service.listReportJobs({ type: 'revenue', status: 'COMPLETED' });
+
+      expect(prisma.reportJob.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { type: 'revenue', status: 'COMPLETED' } }),
+      );
+    });
+
     it('should fail fast when the database is disconnected', async () => {
       prisma.isConnected = jest.fn().mockReturnValue(false);
 

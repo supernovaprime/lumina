@@ -13,6 +13,9 @@ export type NotificationType =
   | 'reminder-2h'
   | 'review-request'
   | 'business-approved'
+  | 'business-rejected'
+  | 'admin-business-approved'
+  | 'admin-business-rejected'
   | 'refund-processed'
   | 'password-reset'
   | 'email-verification';
@@ -75,7 +78,9 @@ export class NotificationService {
     });
 
     try {
-      if (channel === 'EMAIL' && user.email) {
+      if (channel === 'IN_APP') {
+        await this.updateStatus(notification.id, 'SENT', new Date());
+      } else if (channel === 'EMAIL' && user.email) {
         await this.email.send({
           to: user.email,
           subject: template.subject,
@@ -295,6 +300,21 @@ export class NotificationService {
         subject: `Your business has been approved!`,
         title: 'Business Approved',
         body: `Congratulations! Your business "${d.businessName}" has been approved and is now visible to customers.`,
+      }),
+      'business-rejected': (d) => ({
+        subject: `Business verification update`,
+        title: 'Business Not Approved',
+        body: `Your business "${d.businessName}" was not approved.${d.reason ? ` Reason: ${d.reason}` : ''}`,
+      }),
+      'admin-business-approved': (d) => ({
+        subject: `Business approved`,
+        title: 'Business Approved',
+        body: `You approved "${d.businessName}".`,
+      }),
+      'admin-business-rejected': (d) => ({
+        subject: `Business rejected`,
+        title: 'Business Rejected',
+        body: `You rejected "${d.businessName}".${d.reason ? ` Reason: ${d.reason}` : ''}`,
       }),
       'refund-processed': (d) => ({
         subject: `Refund Processed`,
